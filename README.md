@@ -37,7 +37,7 @@ Use the https address at home too, so that everybody has one link.
 
 ## Where things are
 
-- `public/core/`: board, dictionary, scoring and room rules. No network code, so solo modes can use them as they are.
+- `public/core/`: board, dictionary, scoring, stats and room rules. No network code, so solo modes can use them as they are.
 - `public/`: the page. `net.js` connects to a live room, or runs one in the page for practice.
 - A group's 8-letter code is its key: anyone who has it can join and change its dictionary. Anyone who can open the site can start their own group. The NAS server also locks out an address for ten minutes after thirty wrong codes; on Cloudflare the 8 random letters are the protection.
 - Adding a word needs a definition, checked in `public/core/words.js`.

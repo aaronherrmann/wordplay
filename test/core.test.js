@@ -113,3 +113,57 @@ test('starting a round is quick', () => {
   console.log('ms per 5x5 round', ms.toFixed(1), 'common words', room.state.round.missed.length);
   assert.ok(ms < 1000);
 });
+
+test('stats, achievements and the longest words on the board', () => {
+  let clock = 1000;
+  const room = new Room({ full, common, now: () => clock });
+  const a = room.join({ token: 'aaaaaaaa', name: 'Ann' }).id;
+  const b = room.join({ token: 'bbbbbbbb', name: 'Ben' }).id;
+  room.connect(a); room.connect(b);
+  const play = () => {
+    room.handle(a, { t: 'start' });
+    clock = room.deadline; room.tick();
+    room.state.round.board = ['m', 'a', 's', 't', 'x', 'r', 'e', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x'];
+    room.handle(a, { t: 'word', n: 1, round: room.state.rounds, path: [0, 1, 2, 3, 6, 5] }); // master
+    room.handle(b, { t: 'word', n: 2, round: room.state.rounds, path: [0, 1, 2] }); // mas
+    clock = room.deadline; room.tick();
+    return room.view(a);
+  };
+  let v = play();
+  const [ann, ben] = v.players;
+  assert.deepEqual([ann.stats.rounds, ann.stats.words, ann.stats.big, ann.stats.longest, ann.stats.streak], [1, 1, 1, 'master', 1]);
+  assert.deepEqual(ann.fresh, ['first-win']);
+  assert.deepEqual(ben.fresh, []);
+  assert.deepEqual(v.records.longest, { w: 'master', name: 'Ann' });
+  const top = v.round.longest;
+  assert.ok(top.length && top.every((x, i) => !i || x.w.length <= top[i - 1].w.length));
+  assert.deepEqual(top.find((x) => x.w === 'master').by, [a]);
+  assert.ok(top.some((x) => x.w !== 'master' && !x.by.length), 'words nobody found are listed too');
+
+  // Changing the dictionary during results changes the list and the stats, with nothing counted twice.
+  room.handle(a, { t: 'dict', word: 'master', allowed: false });
+  v = room.view(a);
+  assert.ok(!v.round.longest.some((x) => x.w === 'master'));
+  assert.equal(v.players[0].stats.longest, '');
+  room.handle(a, { t: 'dict', word: 'master', allowed: true });
+  room.handle(a, { t: 'dict', word: 'maserxt', allowed: true, definition: 'Not on the board' });
+  room.handle(a, { t: 'dict', word: 'xxmaster', allowed: true, definition: 'A made up word on the board' });
+  assert.equal(room.view(a).round.longest[0].w, 'xxmaster');
+  assert.ok(!room.view(a).round.longest.some((x) => x.w === 'maserxt'));
+  room.handle(a, { t: 'lobby' });
+  room.handle(a, { t: 'lobby' });
+  assert.equal(room.view(a).records.rounds, 1);
+  v = play(); v = play();
+  assert.equal(v.players[0].stats.rounds, 3);
+  assert.equal(v.records.rounds, 3);
+  assert.ok(v.players[0].fresh.includes('streak3'));
+});
+
+test('rooms saved before stats existed still work', () => {
+  const room = new Room({ full, common });
+  room.join({ token: 'aaaaaaaa', name: 'Ann' });
+  Object.assign(room.state.players.p1, { wins: 2, points: 9 });
+  const v = room.view('p1');
+  assert.equal(v.records.rounds, 0);
+  assert.deepEqual([v.players[0].wins, v.players[0].stats.rounds, v.players[0].badges], [2, 0, ['first-win']]);
+});

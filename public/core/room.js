@@ -1,7 +1,8 @@
 // One group's game room. It knows nothing about networks or timers: a host passes it
 // messages, calls tick() at `deadline`, and sends each player their own view().
 import { rollBoard, isPath, wordOn, solve } from './board.js';
-import { Dictionary, cleanWord, emptyChanges } from './words.js';
+import { Dictionary, WordList, cleanWord, emptyChanges } from './words.js';
+import { addRound, addRecords, newStats, earned } from './stats.js';
 import { points, scoreRound } from './scoring.js';
 
 const COUNTDOWN = 3500;
@@ -170,7 +171,7 @@ export class Room {
     s.phase = 'countdown';
     s.round = {
       board: best.board, startsAt, endsAt: startsAt + seconds * 1000,
-      minLength, cancelShared, entries: {}, done: {}, missed: null,
+      minLength, cancelShared, entries: {}, done: {}, missed: null, longest: null,
     };
   }
 
@@ -178,8 +179,27 @@ export class Room {
     const s = this.state;
     s.phase = 'results';
     const { board, minLength } = s.round;
-    s.round.missed = [...solve(board, this.common, minLength).keys()]
-      .sort((a, b) => b.length - a.length || (a < b ? -1 : 1));
+    s.round.missed = byLength(solve(board, this.common, minLength).keys());
+    s.round.longest = this.longestOnBoard();
+  }
+
+  // The longest words in the base list that this board holds. Extra ones are kept
+  // in case some are later removed from the dictionary.
+  longestOnBoard() {
+    const { board, minLength } = this.state.round;
+    return byLength(solve(board, this.dictionary.base, minLength).keys()).slice(0, 30);
+  }
+
+  // The top few, counting this group's own changes, with who found each.
+  longest() {
+    const r = this.state.round;
+    const added = this.dictionary.changes.added;
+    const extra = added.length ? solve(r.board, new WordList(added.join('\n') + '\n'), r.minLength).keys() : [];
+    const all = byLength(new Set([...(r.longest ||= this.longestOnBoard()), ...extra])).filter((w) => this.dictionary.has(w));
+    return all.slice(0, 5).map((w) => ({
+      w, everyday: this.common.has(w),
+      by: Object.keys(r.entries).filter((id) => r.entries[id].includes(w)),
+    }));
   }
 
   scores() {
@@ -197,9 +217,16 @@ export class Room {
   }
 
   commit() {
+    if (this.state.phase !== 'results') return;
+    const s = this.state;
+    const scores = this.scores();
+    s.records = addRecords(s.records, scores, s.players);
     for (const [id, g] of Object.entries(this.gains())) {
-      const p = this.state.players[id];
-      if (p) { p.points += g.points; p.wins += g.wins; }
+      const p = s.players[id];
+      if (!p) continue;
+      p.stats = addRound(p.stats, scores[id], g.wins > 0);
+      p.points += g.points;
+      p.wins += g.wins;
     }
   }
 
@@ -210,11 +237,22 @@ export class Room {
     const v = {
       t: 'state', you: id, now: this.now(), phase: s.phase, rounds: s.rounds,
       settings: s.settings, changes: this.dictionary.changes,
-      players: Object.values(s.players).map((p) => ({
-        id: p.id, name: p.name, online: !!this.online.get(p.id),
-        wins: p.wins + (gains[p.id]?.wins || 0), points: p.points + (gains[p.id]?.points || 0),
-      })),
     };
+    // While results are showing, stats include that round, though it is not yet committed.
+    const scores = s.phase === 'results' ? this.scores() : null;
+    v.records = scores ? addRecords(s.records, scores, s.players) : s.records || addRecords(undefined, {}, {});
+    v.players = Object.values(s.players).map((p) => {
+      const wins = p.wins + (gains[p.id]?.wins || 0);
+      const before = p.stats || newStats();
+      const stats = scores ? addRound(before, scores[p.id], gains[p.id]?.wins > 0) : before;
+      const badges = earned(stats, wins);
+      const had = earned(before, p.wins);
+      return {
+        id: p.id, name: p.name, online: !!this.online.get(p.id),
+        wins, points: p.points + (gains[p.id]?.points || 0),
+        stats, badges, fresh: scores ? badges.filter((b) => !had.includes(b)) : [],
+      };
+    });
     if (s.phase === 'countdown') v.round = { startsAt: r.startsAt, size: Math.sqrt(r.board.length) };
     if (s.phase === 'playing') {
       const known = (list = []) => list.filter((w) => this.dictionary.has(w));
@@ -226,13 +264,13 @@ export class Room {
       };
     }
     if (s.phase === 'results') {
-      const scores = this.scores();
       const said = new Set(Object.values(r.entries).flat());
       const missed = r.missed.filter((w) => !said.has(w) && this.dictionary.has(w));
-      v.round = { board: r.board, cancelShared: r.cancelShared, scores, missed: missed.slice(0, 24), missedCount: missed.length };
+      v.round = { board: r.board, cancelShared: r.cancelShared, scores, missed: missed.slice(0, 24), missedCount: missed.length, longest: this.longest() };
     }
     return v;
   }
 }
 
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+const byLength = (words) => [...words].sort((a, b) => b.length - a.length || (a < b ? -1 : 1));

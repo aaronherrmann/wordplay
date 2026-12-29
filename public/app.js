@@ -1,6 +1,7 @@
 import { live, practice, store, groupDictionary, localDictionary } from './net.js';
 import { mountBoard } from './play.js';
 import { defines } from './core/words.js';
+import { ACHIEVEMENTS, BIG } from './core/stats.js';
 
 const PREVIEW = document.documentElement.hasAttribute('data-preview'); // no server behind this copy
 const $ = (id) => document.getElementById(id);
@@ -180,6 +181,7 @@ function lobby() {
       <h3>Shortest word</h3>${seg('minLength', [[3, '3 letters'], [4, '4 letters']])}
       <h3>If two people find the same word</h3>${seg('cancelShared', [[true, 'Nobody scores'], [false, 'Both score']])}
       <button class="quiet" data-do="dict-open">${code ? 'Group dictionary' : 'Practice dictionary'}</button></section>
+    ${statsCards()}
     <div class="stay" style="grid-template-columns:1fr"><button class="go" id="start" data-do="start">Start round</button></div>`;
 }
 
@@ -213,7 +215,24 @@ function submit(path) {
   send({ t: 'word', n, ...word });
 }
 const WHY = { no: 'not in the dictionary', again: 'already found', short: 'too short', closed: 'too late', bad: '' };
+const CHEERS = ['Nice one!', 'Brilliant!', 'Unbelievable!'];
+function celebrate(word, pts) {
+  $('cheer')?.remove();
+  const tier = Math.min(word.length - BIG, CHEERS.length - 1);
+  const box = document.createElement('div');
+  box.id = 'cheer';
+  box.setAttribute('role', 'status');
+  const bits = Array.from({ length: 28 + tier * 14 }, (_, i) => {
+    const angle = Math.random() * Math.PI * 2;
+    const far = 90 + Math.random() * 150;
+    return `<i style="--x:${Math.cos(angle) * far}px;--y:${Math.sin(angle) * far}px;--r:${Math.random() * 720 - 360}deg;--c:${['#ffcb2e', '#ff6b6b', '#4ade80', '#fff9ea', '#7dd3fc'][i % 5]}"></i>`;
+  }).join('');
+  box.innerHTML = `${bits}<div><strong>${CHEERS[tier]}</strong><b>${esc(word)}</b><span>+${pts}</span></div>`;
+  document.body.append(box);
+  setTimeout(() => box.remove(), 1700);
+}
 function flash(m) {
+  if (m.why === 'ok' && m.w.length >= BIG && $('board')) celebrate(m.w, m.pts);
   const el = $('word');
   if (!el || document.querySelector('#board .on')) return;
   el.className = m.why === 'ok' ? 'ok' : m.why === 'no' ? 'no' : 'again';
@@ -246,10 +265,41 @@ function results() {
     <div class="row between"><h1>${esc(title)}</h1></div>
     <div class="rank">${ranked.map((p) => `<div class="${top && p.total === top ? 'top' : ''}"><span>${esc(p.name)}</span><i style="width:${top ? (p.total / top) * 100 : 0}%">${p.total}</i></div>`).join('')}</div>
     <p class="note">Tap a word to remove it, or to read a definition someone wrote. Scores update for everyone.</p>
+    ${newBadges()}
+    ${longestCard(r)}
     ${ranked.map((p) => `<section class="card"><div class="row between"><h2>${p.id === s.you ? 'Your words' : esc(p.name)}</h2><span class="note">${plural(p.wins, 'win')}, ${p.points} points in all</span></div>
       ${ask(p.id)}<div class="chips">${p.words.filter((x) => x.status !== 'no').map((x) => chip(x, p.id)).join('') || 'No words scored this round'}</div>${unknown(p)}</section>`).join('')}
     ${r.missed.length ? `<section class="card"><h2>${r.missedCount} everyday words nobody found</h2>${ask('missed')}<div class="chips">${r.missed.map((w) => chip({ w }, 'missed')).join('')}</div></section>` : ''}
+    ${statsCards()}
     <div class="stay"><button class="go" id="start" data-do="start">Next round</button><button data-do="lobby" class="go" style="background:var(--ivory)">Setup</button></div>`;
+}
+
+/* ---- stats ---- */
+const badge = (id) => ACHIEVEMENTS.find((a) => a.id === id);
+function statsCards() {
+  const g = s.records;
+  const figure = (n, label) => `<div><b>${n}</b><span>${label}</span></div>`;
+  const player = (p) => {
+    const t = p.stats;
+    const next = ACHIEVEMENTS.find((a) => !p.badges.includes(a.id));
+    return `<div class="player"><h3>${esc(p.name)}</h3>
+      <div class="figures">${figure(p.wins, 'wins')}${figure(p.points, 'points')}${figure(t.rounds, 'rounds')}${figure(t.words, 'words')}${figure(t.best, 'best round')}${figure(t.big, `${BIG}+ letters`)}</div>
+      ${t.longest ? `<p>Longest word: <b>${esc(t.longest)}</b></p>` : ''}
+      <div class="badges">${p.badges.map((id) => `<span title="${esc(badge(id).how)}">${esc(badge(id).name)}</span>`).join('')}</div>
+      ${next ? `<p class="note">Next: ${esc(next.name)}. ${esc(next.how)}.</p>` : ''}</div>`;
+  };
+  return `<section class="card"><h2>Group stats</h2>
+      <div class="figures">${figure(g.rounds, 'rounds')}${figure(g.words, 'words found')}${figure(g.best?.points || 0, g.best ? `best round, ${esc(g.best.name)}` : 'best round')}</div>
+      ${g.longest ? `<p>Longest word ever: <b>${esc(g.longest.w)}</b> (${esc(g.longest.name)})</p>` : '<p class="note">Play a round to set the first record.</p>'}</section>
+    <section class="card"><h2>Player stats</h2>${[...s.players].sort((a, b) => b.wins - a.wins || b.points - a.points).map(player).join('')}</section>`;
+}
+function longestCard(r) {
+  const who = (ids) => ids.map((id) => s.players.find((p) => p.id === id)?.name).filter(Boolean).join(', ');
+  return r.longest.length ? `<section class="card"><h2>Longest words on this board</h2><ul class="longest">${r.longest.map((x) => `<li class="${x.by.length ? 'hit' : ''}"><b>${esc(x.w)}</b><em>${x.w.length} letters${x.everyday ? '' : ', unusual'}</em><span>${x.by.length ? `Found by ${esc(who(x.by))}` : 'Nobody found it'}</span></li>`).join('')}</ul></section>` : '';
+}
+function newBadges() {
+  const got = s.players.filter((p) => p.fresh.length);
+  return got.length ? `<div class="unlocked" role="status">${got.map((p) => `<p><b>${esc(p.name)}</b> earned ${p.fresh.map((id) => `<span>${esc(badge(id).name)}</span>`).join(' ')}</p>`).join('')}</div>` : '';
 }
 
 /* ---- clock ---- */
@@ -378,7 +428,10 @@ const DO = {
     home();
   },
   leave: () => { store.set('room', null); history.replaceState(null, '', location.pathname); leave(); home(); },
-  remove: (d) => send({ t: 'remove', id: d.id }),
+  remove: (d, b) => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again: erases their stats'; return; }
+    send({ t: 'remove', id: d.id });
+  },
   done: () => send({ t: 'done', on: !s.round.done[s.you] }),
   set: (d) => send({ t: 'settings', settings: { [d.k]: JSON.parse(d.v) } }),
   define: (d) => openDefine(d.w),

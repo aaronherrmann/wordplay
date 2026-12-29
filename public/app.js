@@ -168,15 +168,15 @@ function render() {
   closeStale();
 }
 
-const seg = (key, options) => `<div class="seg" role="group">${options.map(([v, label]) => `<button id="set-${key}-${v}" data-do="set" data-k="${key}" data-v="${v}" aria-pressed="${s.settings[key] === v}">${label}</button>`).join('')}</div>`;
+const seg = (key, options) => `<div class="seg" role="group">${options.map(([v, label]) => `<button id="set-${key}-${v}" data-do="set" data-k="${key}" data-v="${v}" aria-pressed="${s.settings[key] === v}" ${s.you === s.host ? '' : 'disabled'}>${label}</button>`).join('')}</div>`;
 
 function lobby() {
   const link = location.origin + location.pathname + '?room=' + code;
   app.innerHTML = `
     <div class="row between"><h1>${code ? 'Who’s in?' : 'Practice'}</h1><button class="quiet" data-do="leave">${code ? 'Switch group' : 'Leave'}</button></div>
     ${code ? `<section class="card"><div class="row between"><div><h3>Group code</h3><div class="code">${esc(code)}</div></div><button id="share" data-do="share">Send link</button></div><div class="link">${esc(link)}</div></section>` : ''}
-    <section class="card"><ul class="people">${s.players.map((p) => `<li class="${p.online ? '' : 'off'}"><i></i><b>${esc(p.name)}${p.id === s.you ? ' (you)' : ''}</b>${p.online ? `<span>${p.wins ? plural(p.wins, 'win') : ''}</span>` : `<button class="quiet" data-do="remove" data-id="${esc(p.id)}">Remove</button>`}</li>`).join('')}</ul></section>
-    <section class="card"><h3>Round length</h3>${seg('seconds', [[60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}
+    <section class="card"><ul class="people">${s.players.map((p) => `<li class="${p.online ? '' : 'off'}"><i></i><b>${esc(p.name)}${p.id === s.you ? ' (you)' : ''}</b>${p.online ? `<span>${p.wins ? plural(p.wins, 'win') : ''}</span>` : ''}${p.id === s.host ? '<em>Host</em>' : ''}${s.you === s.host && p.id !== s.you && code && !p.online ? `<button class="quiet" data-do="remove" data-id="${esc(p.id)}">Remove</button>` : ''}${s.you === s.host && p.id !== s.you && code ? `<button class="quiet" data-do="host" data-id="${esc(p.id)}">Make host</button>` : ''}</li>`).join('')}</ul></section>
+    <section class="card">${s.you === s.host ? '' : `<p class="note">Only ${esc(s.players.find((p) => p.id === s.host)?.name)}, the host, can change these.</p>`}<h3>Round length</h3>${seg('seconds', [[60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}
       <h3>Board</h3>${seg('size', [[4, '4 × 4'], [5, '5 × 5']])}
       <h3>Shortest word</h3>${seg('minLength', [[3, '3 letters'], [4, '4 letters']])}
       <h3>If two people find the same word</h3>${seg('cancelShared', [[true, 'Nobody scores'], [false, 'Both score']])}
@@ -433,6 +433,10 @@ const DO = {
     send({ t: 'remove', id: d.id });
   },
   done: () => send({ t: 'done', on: !s.round.done[s.you] }),
+  host: (d, b) => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to hand over'; return; }
+    send({ t: 'host', id: d.id });
+  },
   set: (d) => send({ t: 'settings', settings: { [d.k]: JSON.parse(d.v) } }),
   define: (d) => openDefine(d.w),
   'define-close': () => define.close(),

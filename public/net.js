@@ -152,5 +152,8 @@ export async function practice(hello, { onMessage }) {
   for (const b of bots) hub.message(b.conn, { t: 'hello', token: 'computer-' + b.name, name: b.name });
   const me = { send: (m) => queueMicrotask(() => onMessage(structuredClone(m))) };
   hub.message(me, { t: 'hello', ...hello() });
+  // The bots joined first, but the person practising runs the settings.
+  room.state.host = Object.values(room.state.players).find((p) => !p.token.startsWith('computer-'))?.id;
+  hub.changed();
   return { send: (m) => hub.message(me, m), close() { onLocalChange = () => {}; hub.close(me); clearTimeout(hub.timer); } };
 }

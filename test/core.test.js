@@ -171,3 +171,25 @@ test('groups saved before stats existed start again from zero, once', () => {
   state.players.p1.wins = 1;
   assert.equal(new Room({ state, full, common }).view('p1').players[0].wins, 1);
 });
+
+test('only the host changes settings or removes players, and can hand that on', () => {
+  const room = new Room({ full, common });
+  const a = room.join({ token: 'aaaaaaaa', name: 'Ann' }).id;
+  const b = room.join({ token: 'bbbbbbbb', name: 'Ben' }).id;
+  const c = room.join({ token: 'cccccccc', name: 'Cat' }).id;
+  room.connect(a); room.connect(b);
+  assert.equal(room.view(b).host, a);
+  room.handle(b, { t: 'settings', settings: { seconds: 60 } });
+  room.handle(b, { t: 'remove', id: c });
+  room.handle(b, { t: 'host', id: b });
+  assert.equal(room.state.settings.seconds, 180);
+  assert.ok(room.state.players[c]);
+  assert.equal(room.view(a).host, a);
+  room.handle(a, { t: 'host', id: '__proto__' });
+  room.handle(a, { t: 'host', id: b });
+  room.handle(a, { t: 'settings', settings: { seconds: 300 } });
+  assert.equal(room.state.settings.seconds, 180);
+  room.handle(b, { t: 'settings', settings: { seconds: 60 } });
+  room.handle(b, { t: 'remove', id: c });
+  assert.deepEqual([room.state.settings.seconds, room.state.players[c], room.view(a).host], [60, undefined, b]);
+});

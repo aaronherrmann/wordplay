@@ -27,6 +27,8 @@ label{display:block;margin-bottom:6px;font-weight:500}
 /* lobby */
 .people{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .people li{display:flex;align-items:center;gap:10px;min-height:44px}.people b{flex:1;font-size:18px}
+.people em{font-style:normal;font-size:13px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--sun);color:var(--ink)}
+.card .seg button:disabled{opacity:1;cursor:default;color:#6b6f8a}.card .seg [aria-pressed=true]:disabled{color:var(--ink)}
 .people i{width:12px;height:12px;border-radius:50%;background:var(--good)}.people .off i{background:transparent;border:2px solid #9a927c}.people .off b{opacity:.6}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:4px;border-radius:14px;background:#eadfc2}
 .card .seg button{background:transparent;color:var(--ink);padding:0 4px;min-height:44px;font-weight:500}.card .seg [aria-pressed=true]{background:#fff;font-weight:700;box-shadow:0 1px 3px #0003}

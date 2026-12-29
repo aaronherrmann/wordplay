@@ -43,6 +43,12 @@ export class Room {
     }
   }
 
+  // Who may change settings and remove players: the group's creator until they pass it on.
+  get host() {
+    const { host, players } = this.state;
+    return players[host] ? host : Object.keys(players)[0];
+  }
+
   get deadline() {
     const { phase, round } = this.state;
     if (phase === 'countdown') return round.startsAt;
@@ -117,8 +123,12 @@ export class Room {
         s.round.done[id] = !!m.on;
         if (Object.keys(s.players).every((p) => !this.online.get(p) || s.round.done[p])) this.finish();
         return done(true);
+      case 'host':
+        if (id !== this.host || !Object.hasOwn(s.players, String(m.id))) return done();
+        s.host = m.id;
+        return done(true);
       case 'settings':
-        if (!between) return done();
+        if (!between || id !== this.host) return done();
         for (const [k, allowed] of Object.entries(SETTINGS)) {
           if (allowed.includes(m.settings?.[k])) s.settings[k] = m.settings[k];
         }
@@ -138,7 +148,7 @@ export class Room {
         return done(true, { t: 'dict-ok', word: w });
       }
       case 'remove':
-        if (!between || this.online.get(m.id) || !Object.hasOwn(s.players, String(m.id))) return done();
+        if (!between || id !== this.host || this.online.get(m.id) || !Object.hasOwn(s.players, String(m.id))) return done();
         delete s.players[m.id];
         if (s.round) delete s.round.entries[m.id];
         return done(true);
@@ -243,7 +253,7 @@ export class Room {
     const gains = this.gains();
     const v = {
       t: 'state', you: id, now: this.now(), phase: s.phase, rounds: s.rounds,
-      settings: s.settings, changes: this.dictionary.changes,
+      settings: s.settings, changes: this.dictionary.changes, host: this.host,
     };
     // While results are showing, stats include that round, though it is not yet committed.
     const scores = s.phase === 'results' ? this.scores() : null;

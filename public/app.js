@@ -1,0 +1,413 @@
+import { live, practice, store, groupDictionary, localDictionary } from './net.js';
+import { mountBoard } from './play.js';
+import { defines } from './core/words.js';
+
+const PREVIEW = document.documentElement.hasAttribute('data-preview'); // no server behind this copy
+const $ = (id) => document.getElementById(id);
+const app = $('app');
+const define = $('define');
+const drafts = {}; // definitions typed but not added yet, by word
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+let me = store.get('me');
+if (!me?.token) {
+  me = { name: '', token: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('') };
+  store.set('me', me);
+}
+let code = null; // room code, or null in practice
+let conn = null;
+let s = null; // latest view of the room
+let skew = -Infinity; // server clock minus ours
+let error = '';
+let asked = null; // the word tapped in the results
+let game = null; // the mounted board
+let shown = '';
+let book = null; // dictionary changes while the dictionary screen is open, else null
+let bookCode = null; // whose dictionary that is: a group code, or null for practice
+let pending = new Map(); // words sent but not answered yet
+let sent = 0;
+const serverNow = () => Date.now() + (Number.isFinite(skew) ? skew : 0);
+
+/* ---- the groups this phone belongs to ---- */
+const isCode = (c) => /^(?:[A-Z]{8}|[A-Z]{6})$/.test(c);
+const groups = () => {
+  const list = store.get('groups') || (store.get('room') ? [{ code: store.get('room'), names: [] }] : []);
+  return list.filter((g) => isCode(g?.code));
+};
+const forgetGroup = (c) => store.set('groups', groups().filter((g) => g.code !== c));
+function rememberGroup(c, names) {
+  store.set('groups', [{ code: c, names }, ...groups().filter((g) => g.code !== c)].slice(0, 8));
+}
+
+/* ---- joining and leaving ---- */
+const hello = () => ({ token: me.token, name: me.name });
+
+function enter(roomCode) {
+  leave();
+  code = roomCode;
+  store.set('room', code);
+  history.replaceState(null, '', '?room=' + code);
+  conn = live(code, hello, { onMessage: receive, onStatus: (up, why) => { $('net').hidden = up; $('net').textContent = why || 'Reconnecting…'; } });
+}
+async function enterPractice() {
+  leave();
+  app.innerHTML = '<p class="count">Shuffling the cubes…</p>';
+  try { conn = await practice(hello, { onMessage: receive }); } catch { error = 'The word list did not load. Check your connection and try again.'; home(); }
+}
+function leave() {
+  conn?.close();
+  game?.stop();
+  conn = s = game = asked = book = null;
+  code = null;
+  shown = '';
+  skew = -Infinity;
+  pending.clear();
+  $('net').hidden = true;
+}
+
+const REFUSED = {
+  'no-room': 'No group has that code. Check the letters.',
+  'slow-down': 'Too many wrong codes. Wait ten minutes, then try again.',
+  'name-taken': 'Someone in this group is already playing with that name. Add an initial.',
+  'need-name': 'Type your name to join.',
+  full: 'This group already has 12 players. Remove someone who has left first.',
+};
+function receive(m) {
+  if (m.now) skew = Math.max(skew, m.now - Date.now());
+  if (m.t === 'refused') {
+    const wanted = m.why === 'no-room' ? '' : code;
+    if (m.why === 'no-room') { store.set('room', null); forgetGroup(code); }
+    leave();
+    error = REFUSED[m.why] || 'Could not join.';
+    return home(wanted);
+  }
+  if (m.t === 'state') {
+    const first = !s;
+    s = m;
+    if (code) rememberGroup(code, s.players.map((p) => p.name));
+    if (s.phase !== 'playing') pending.clear();
+    else if (first || pending.size) for (const [n, p] of pending) if (Date.now() - p.at > 1500) { p.at = Date.now(); send({ t: 'word', n, ...p.word }); }
+    render();
+  }
+  if (m.t === 'word') {
+    if (!pending.delete(m.n)) return;
+    flash(m);
+  }
+  if (m.t === 'dict-ok') {
+    delete drafts[m.word];
+    if (define.open && define.dataset.word === m.word) define.close();
+  }
+  if (m.t === 'undefined-word') defineError();
+}
+const send = (m) => conn?.send(m);
+
+/* ---- screens ---- */
+function home(wanted = '') {
+  book = null;
+  shown = 'home';
+  app.className = '';
+  const mine = PREVIEW || wanted ? [] : groups();
+  const join = `<div><label for="code">${mine.length ? 'Join another group' : 'Join a group with its code'}</label><div class="row"><input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"><button value="join">Join</button></div></div>`;
+  app.innerHTML = `
+    <div class="cubes" aria-hidden="true">${[...'WORDPLAY'].map((c) => `<span>${c}</span>`).join('')}</div>
+    <h1>${wanted ? 'Join the game' : 'Find words faster than your family'}</h1>
+    ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
+    <form id="home" class="card">
+      <div><label for="name">Your name</label><input id="name" maxlength="14" autocomplete="given-name" autocorrect="off" value="${esc(me.name)}"></div>
+      ${PREVIEW ? `<button class="go" value="practice">Play a round</button><p class="note">This preview plays against two computer players, Pip and Dot. The version your family joins from their own phones uses the same game.</p>
+      <button type="button" class="quiet" data-do="dict-open">Practice dictionary</button>` : `
+      ${wanted ? `<button class="go" value="join">Join</button><input id="code" type="hidden" value="${esc(wanted)}">` : `
+      ${mine.length ? `<div><h3>Your groups</h3><ul class="groups">${mine.map((g) => `<li><button type="button" data-do="open" data-code="${g.code}"><b>${g.code}</b><small>${esc(g.names.join(', '))}</small></button><div class="row between"><button type="button" class="quiet" data-do="dict-open" data-code="${g.code}">Dictionary</button><button type="button" class="quiet" data-do="forget" data-code="${g.code}">Forget on this phone</button></div></li>`).join('')}</ul></div>` : ''}
+      ${join}
+      <div><button ${mine.length ? '' : 'class="go" '}value="new">Start a new group</button><p class="note">Only if nobody has given you a code. A new group has its own players and dictionary.</p></div>`}
+      <button class="quiet" value="practice">Practice against the computer</button>`}
+    </form>`;
+  error = '';
+  $('home').onsubmit = async (e) => {
+    e.preventDefault();
+    let action = e.submitter?.value;
+    const typed = ($('code')?.value || '').toUpperCase().replace(/[^A-Z]/g, '');
+    if (action === 'new' && typed) action = 'join';
+    if (!action) action = typed ? 'join' : null;
+    me.name = $('name').value.trim();
+    store.set('me', me);
+    if (!me.name) { error = REFUSED['need-name']; home(wanted); return $('name').focus(); }
+    if (!action) return;
+    if (action === 'practice') return enterPractice();
+    if (action === 'join') {
+      if (!isCode(typed)) { error = 'A group code has 8 letters.'; home(wanted); return $('code').focus(); }
+      return enter(typed);
+    }
+    try {
+      const r = await fetch('api/rooms', { method: 'POST' });
+      if (!r.ok) throw 0;
+      enter((await r.json()).code);
+    } catch { error = 'Could not reach the game server. Try again in a moment.'; home(); }
+  };
+}
+
+function render() {
+  if (book && (s.phase === 'lobby' || s.phase === 'results')) {
+    book = s.changes;
+    closeStale();
+    return dictLists();
+  }
+  book = null;
+  if (s.phase === 'playing') return play();
+  game?.stop();
+  game = null;
+  shown = s.phase;
+  app.className = '';
+  const focus = document.activeElement?.id;
+  if (s.phase === 'countdown') { app.innerHTML = '<div class="count" role="status">Get ready<b id="n"></b></div>'; tick(); } else if (s.phase === 'results') results();
+  else lobby();
+  if (focus) $(focus)?.focus();
+  if (s.phase === 'countdown') closeDialogs();
+  closeStale();
+}
+
+const seg = (key, options) => `<div class="seg" role="group">${options.map(([v, label]) => `<button id="set-${key}-${v}" data-do="set" data-k="${key}" data-v="${v}" aria-pressed="${s.settings[key] === v}">${label}</button>`).join('')}</div>`;
+
+function lobby() {
+  const link = location.origin + location.pathname + '?room=' + code;
+  app.innerHTML = `
+    <div class="row between"><h1>${code ? 'Who’s in?' : 'Practice'}</h1><button class="quiet" data-do="leave">${code ? 'Switch group' : 'Leave'}</button></div>
+    ${code ? `<section class="card"><div class="row between"><div><h3>Group code</h3><div class="code">${esc(code)}</div></div><button id="share" data-do="share">Send link</button></div><div class="link">${esc(link)}</div></section>` : ''}
+    <section class="card"><ul class="people">${s.players.map((p) => `<li class="${p.online ? '' : 'off'}"><i></i><b>${esc(p.name)}${p.id === s.you ? ' (you)' : ''}</b>${p.online ? `<span>${p.wins ? plural(p.wins, 'win') : ''}</span>` : `<button class="quiet" data-do="remove" data-id="${esc(p.id)}">Remove</button>`}</li>`).join('')}</ul></section>
+    <section class="card"><h3>Round length</h3>${seg('seconds', [[60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}
+      <h3>Board</h3>${seg('size', [[4, '4 × 4'], [5, '5 × 5']])}
+      <h3>Shortest word</h3>${seg('minLength', [[3, '3 letters'], [4, '4 letters']])}
+      <h3>If two people find the same word</h3>${seg('cancelShared', [[true, 'Nobody scores'], [false, 'Both score']])}
+      <button class="quiet" data-do="dict-open">${code ? 'Group dictionary' : 'Practice dictionary'}</button></section>
+    <div class="stay" style="grid-template-columns:1fr"><button class="go" id="start" data-do="start">Start round</button></div>`;
+}
+
+function play() {
+  const r = s.round;
+  const key = 'play' + s.rounds;
+  if (shown !== key) {
+    game?.stop();
+    shown = key;
+    closeDialogs();
+    app.className = 'play';
+    app.innerHTML = `<div class="bar"><div id="clock" role="timer"></div><div class="rivals" id="rivals"></div></div><div class="time"><i id="left"></i></div>
+      <div id="word" aria-live="polite"></div><div id="board" aria-label="Letter board. Swipe, tap or type words."></div>
+      <div class="bar"><b id="tally"></b><button class="quiet" id="done" data-do="done"></button></div><div class="mine" id="mine"></div>`;
+    game = mountBoard($('board'), r.board, submit, (w) => {
+      if (w) { clearTimeout(flash.timer); $('word').className = ''; $('word').textContent = w; } else if (!$('word').className) $('word').textContent = '';
+    });
+    keepAwake();
+  }
+  $('rivals').innerHTML = s.players.filter((p) => p.id !== s.you && p.online).map((p) => `<span>${esc(p.name)} <b>${r.done[p.id] ? 'done' : r.counts[p.id]}</b></span>`).join('');
+  const mine = [...r.mine].reverse();
+  $('mine').innerHTML = mine.map((x) => `<span>${esc(x.w)}</span>`).join('');
+  $('tally').textContent = `${plural(mine.length, 'word')}, ${plural(mine.reduce((n, x) => n + x.pts, 0), 'point')}`;
+  $('done').textContent = r.done[s.you] ? 'Keep looking' : 'I’m done';
+  tick();
+}
+function submit(path) {
+  const word = { round: s.rounds, path };
+  const n = ++sent;
+  pending.set(n, { word, at: Date.now() });
+  send({ t: 'word', n, ...word });
+}
+const WHY = { no: 'not in the dictionary', again: 'already found', short: 'too short', closed: 'too late', bad: '' };
+function flash(m) {
+  const el = $('word');
+  if (!el || document.querySelector('#board .on')) return;
+  el.className = m.why === 'ok' ? 'ok' : m.why === 'no' ? 'no' : 'again';
+  el.textContent = m.w || '';
+  const note = document.createElement('small');
+  note.textContent = m.why === 'ok' ? '+' + m.pts : WHY[m.why];
+  el.append(note);
+  clearTimeout(flash.timer);
+  flash.timer = setTimeout(() => { el.className = ''; el.textContent = ''; }, 1100);
+}
+
+function results() {
+  const r = s.round;
+  const ranked = s.players.filter((p) => r.scores[p.id] || p.online).map((p) => ({ ...p, ...(r.scores[p.id] || { total: 0, words: [] }) })).sort((a, b) => b.total - a.total);
+  const top = ranked[0]?.total || 0;
+  const best = ranked.filter((p) => p.total === top);
+  const title = !top ? 'Nobody scored' : best.length > 1 ? `${best.map((p) => p.name).join(' and ')} tie` : best[0].id === s.you ? 'You win!' : `${best[0].name} wins`;
+  const chip = (x, where) => `<button class="${x.status || ''}" data-do="ask" data-w="${esc(x.w)}" data-at="${esc(where)}"><span>${esc(x.w)}</span>${x.status === 'no' ? '<b>Add</b>' : x.pts ? `<b>${x.pts}</b>` : ''}</button>`;
+  const ask = (where) => {
+    if (asked?.at !== where) return '';
+    const known = !s.changes.removed.includes(asked.w);
+    const d = own(s.changes.definitions, asked.w);
+    return `<div class="ask" role="status"><span><b>${esc(asked.w)}</b>${d ? `: ${esc(d.text)} <small>(${esc(d.by)})</small>` : known ? ' is in your group’s dictionary.' : ' was removed from your group’s dictionary.'}</span><button id="fix" data-do="fix" data-w="${esc(asked.w)}" data-on="${known ? '' : 1}">${known ? 'Remove it for everyone' : 'Put it back'}</button></div>`;
+  };
+  const unknown = (p) => {
+    const list = p.words.filter((x) => x.status === 'no');
+    return list.length ? `<div class="unknown"><p><b>Not in the dictionary.</b> Know what it means? Define it to add it and score it.</p><div class="chips">${list.map((x) => chip(x, p.id)).join('')}</div></div>` : '';
+  };
+  app.innerHTML = `
+    <div class="row between"><h1>${esc(title)}</h1></div>
+    <div class="rank">${ranked.map((p) => `<div class="${top && p.total === top ? 'top' : ''}"><span>${esc(p.name)}</span><i style="width:${top ? (p.total / top) * 100 : 0}%">${p.total}</i></div>`).join('')}</div>
+    <p class="note">Tap a word to remove it, or to read a definition someone wrote. Scores update for everyone.</p>
+    ${ranked.map((p) => `<section class="card"><div class="row between"><h2>${p.id === s.you ? 'Your words' : esc(p.name)}</h2><span class="note">${plural(p.wins, 'win')}, ${p.points} points in all</span></div>
+      ${ask(p.id)}<div class="chips">${p.words.filter((x) => x.status !== 'no').map((x) => chip(x, p.id)).join('') || 'No words scored this round'}</div>${unknown(p)}</section>`).join('')}
+    ${r.missed.length ? `<section class="card"><h2>${r.missedCount} everyday words nobody found</h2>${ask('missed')}<div class="chips">${r.missed.map((w) => chip({ w }, 'missed')).join('')}</div></section>` : ''}
+    <div class="stay"><button class="go" id="start" data-do="start">Next round</button><button data-do="lobby" class="go" style="background:var(--ivory)">Setup</button></div>`;
+}
+
+/* ---- clock ---- */
+function tick() {
+  if (!s) return;
+  if (s.phase === 'countdown' && $('n')) $('n').textContent = Math.min(3, Math.max(1, Math.ceil((s.round.startsAt - serverNow()) / 1000)));
+  if (s.phase === 'playing' && $('clock')) {
+    const { startsAt, endsAt } = s.round;
+    const left = Math.max(0, endsAt - serverNow());
+    const sec = Math.ceil(left / 1000);
+    $('clock').textContent = left ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : 'Time!';
+    $('clock').className = sec <= 10 ? 'low' : '';
+    $('left').style.transform = `scaleX(${left / (endsAt - startsAt)})`;
+  }
+}
+setInterval(tick, 200);
+let lock = null;
+async function keepAwake() { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch { /* needs https */ } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && s?.phase === 'playing') keepAwake(); });
+
+/* ---- dictionary screen ---- */
+const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : null);
+const library = () => (bookCode ? groupDictionary(bookCode) : localDictionary);
+function closeDialogs() { if (define.open) define.close(); }
+// Someone else added the word while this form was waiting to.
+function closeStale() { if (define.open && define.dataset.mode === 'add' && s?.changes.added.includes(define.dataset.word)) define.close(); }
+
+async function openDictionary(d) {
+  bookCode = PREVIEW ? null : d?.code || code;
+  let changes;
+  try { changes = await library().changes(); } catch (e) {
+    if (e.message === 'no-room') forgetGroup(bookCode);
+    error = REFUSED[e.message] || 'The dictionary did not load. Check your connection and try again.';
+    return conn ? null : home();
+  }
+  if (s && (s.phase === 'countdown' || s.phase === 'playing')) return;
+  book = s ? s.changes : changes;
+  shown = 'dictionary';
+  app.className = '';
+  app.innerHTML = `
+    <div class="row between"><h1>${bookCode ? 'Group dictionary' : 'Practice dictionary'}</h1><button class="quiet" data-do="dict-close">Back</button></div>
+    <p class="note">${bookCode ? `For group ${bookCode} only. It lasts from game to game.` : 'These practice changes stay on this phone.'}</p>
+    <form id="dict-form" class="card">
+      <div><label for="dict-word">Look up or add a word</label><div class="row"><input id="dict-word" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="25"><button>Check</button></div></div>
+      <div id="dict-answer" aria-live="polite"></div>
+    </form>
+    <div id="dict-lists"></div>`;
+  $('dict-form').onsubmit = async (e) => {
+    e.preventDefault();
+    lookUp($('dict-word').value);
+  };
+  dictLists();
+  scrollTo(0, 0);
+}
+async function lookUp(value) {
+  try { answer(await library().lookup(value)); } catch { $('dict-answer').textContent = 'Could not check that. Try again.'; }
+}
+function answer({ word, allowed, isNew }) {
+  const box = $('dict-answer');
+  if (!box) return;
+  box.innerHTML = word.length < 3 ? '<p>Words need at least 3 letters, a to z.</p>' : `<div class="row between"><span><b>${esc(word)}</b> ${allowed ? 'counts' : 'does not count'}</span><button type="button" data-do="${allowed ? 'take' : isNew ? 'define' : 'put'}" data-w="${esc(word)}">${allowed ? 'Remove' : isNew ? 'Define and add' : 'Put back'}</button></div>`;
+}
+function dictLists() {
+  if (!book || !$('dict-lists')) return;
+  const by = (d) => (d?.by ? ` <em>${esc(d.by)}${d.at ? ', ' + new Date(d.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''}</em>` : '');
+  const added = book.added.map((w) => {
+    const d = own(book.definitions, w);
+    return `<li><span>${esc(w)}<small>${d ? esc(d.text) + by(d) : 'No definition yet'}</small></span><div class="row"><button class="quiet" data-do="edit" data-w="${esc(w)}">${d ? 'Edit' : 'Define'}</button><button class="quiet" data-do="take" data-w="${esc(w)}">Remove</button></div></li>`;
+  });
+  const removed = book.removed.map((w) => `<li><span>${esc(w)}</span><button class="quiet" data-do="put" data-w="${esc(w)}">Put back</button></li>`);
+  const section = (title, items, none) => `<section class="card"><h2>${title} (${items.length})</h2>${items.length ? `<ul>${items.join('')}</ul>` : `<p class="note">${none}</p>`}</section>`;
+  $('dict-lists').innerHTML = section('Added words', added, 'None yet. Look up a word above to add it.') + section('Removed words', removed, 'None yet.');
+}
+async function change(word, allowed, definition) {
+  const changes = await library().set(word, allowed, definition, me.name || 'Someone');
+  if (!book) return;
+  book = changes;
+  dictLists();
+  if ($('dict-answer')?.textContent) lookUp(word);
+}
+
+function openDefine(word, mode = 'add') {
+  define.dataset.word = word;
+  define.dataset.mode = mode;
+  $('define-word').textContent = word;
+  $('define-text').value = own(drafts, word) ?? (mode === 'edit' ? own(book?.definitions, word)?.text || '' : '');
+  $('define-why').textContent = mode === 'edit' ? 'This replaces the definition everyone sees.' : 'Define it and it goes in the dictionary.';
+  $('define-save').textContent = mode === 'edit' ? 'Save definition' : 'Add word';
+  $('define-error').hidden = true;
+  define.showModal();
+  $('define-text').focus();
+}
+function defineError(text = 'Say what the word means. Without a definition it can’t be added.') {
+  $('define-error').textContent = text;
+  $('define-error').hidden = false;
+  $('define-text').focus();
+}
+$('define-text').oninput = (e) => { drafts[define.dataset.word] = e.target.value; $('define-error').hidden = true; };
+$('define-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const { word } = define.dataset;
+  const definition = $('define-text').value;
+  if (!defines(word, definition)) return defineError();
+  if (!book) return send({ t: 'dict', word, allowed: true, definition });
+  try {
+    await change(word, true, definition);
+    delete drafts[word];
+    define.close();
+  } catch { defineError('That did not save. Try again.'); }
+};
+
+/* ---- buttons ---- */
+const DO = {
+  start: () => { asked = null; send({ t: 'start' }); },
+  lobby: () => { asked = null; send({ t: 'lobby' }); },
+  open: (d) => {
+    me.name = $('name').value.trim();
+    store.set('me', me);
+    if (!me.name) { error = REFUSED['need-name']; home(); return $('name').focus(); }
+    enter(d.code);
+  },
+  forget: (d, b) => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to forget'; return; }
+    forgetGroup(d.code);
+    if (store.get('room') === d.code) store.set('room', null);
+    home();
+  },
+  leave: () => { store.set('room', null); history.replaceState(null, '', location.pathname); leave(); home(); },
+  remove: (d) => send({ t: 'remove', id: d.id }),
+  done: () => send({ t: 'done', on: !s.round.done[s.you] }),
+  set: (d) => send({ t: 'settings', settings: { [d.k]: JSON.parse(d.v) } }),
+  define: (d) => openDefine(d.w),
+  'define-close': () => define.close(),
+  ask: (d) => { if (!s.changes.removed.includes(d.w) && Object.values(s.round.scores).some((p) => p.words.some((x) => x.w === d.w && x.status === 'no'))) return openDefine(d.w); asked = asked?.w === d.w && asked.at === d.at ? null : { w: d.w, at: d.at }; results(); },
+  fix: (d) => { send({ t: 'dict', word: d.w, allowed: !!d.on }); asked = null; },
+  edit: (d) => openDefine(d.w, 'edit'),
+  put: (d) => change(d.w, true).catch(() => {}),
+  // Removing a family word loses its definition, so it takes two taps.
+  take: (d, b) => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to remove'; return; }
+    delete drafts[d.w];
+    change(d.w, false).catch(() => { b.textContent = 'Did not save'; });
+  },
+  'dict-open': openDictionary,
+  'dict-close': () => { book = null; if (s) render(); else home(); },
+  share: async (d, b) => {
+    const url = location.origin + location.pathname + '?room=' + code;
+    try {
+      if (navigator.share) return await navigator.share({ title: 'WordPlay', text: 'Join our word game', url });
+      await navigator.clipboard.writeText(url);
+      b.textContent = 'Copied';
+    } catch (e) { if (e?.name !== 'AbortError') b.textContent = 'Copy the link below'; }
+  },
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) DO[b.dataset.do]?.(b.dataset, b); });
+
+/* ---- start ---- */
+const invited = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 8);
+const last = invited || store.get('room');
+if (!PREVIEW && last && me.name) enter(last);
+else home(PREVIEW ? '' : invited);

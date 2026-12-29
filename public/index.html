@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WordPlay</title>
+<meta name="claude:search" content="A word search game played on a grid of letter cubes, in the style of Boggle. Swipe or tap touching letters to make words before the timer runs out, then compare lists and scores. Words can be added to or removed from the dictionary. Ivory cubes on a bright blue table.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b49c4">
+<meta name="apple-mobile-web-app-title" content="WordPlay">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="app.webmanifest">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app"></main>
+<div id="net" role="status" hidden>Reconnecting…</div>
+<dialog id="define" aria-labelledby="define-title">
+  <form id="define-form">
+    <h2 id="define-title">What does <span id="define-word"></span> mean?</h2>
+    <p id="define-why">Define it and it goes in your family dictionary.</p>
+    <label for="define-text">Definition</label>
+    <textarea id="define-text" rows="3" maxlength="200"></textarea>
+    <p id="define-error" class="err" role="alert" hidden></p>
+    <div class="row"><button type="submit" id="define-save">Add word</button><button type="button" class="quiet" data-do="define-close">Cancel</button></div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

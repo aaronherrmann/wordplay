@@ -1,0 +1,9 @@
+services:
+  wordplay:
+    build: .
+    container_name: wordplay
+    restart: unless-stopped
+    ports:
+      - "8090:8080"
+    volumes:
+      - ./data:/data

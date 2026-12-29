@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { rollBoard, isPath, solve, wordOn } from '../public/core/board.js';
 import { WordList, Dictionary } from '../public/core/words.js';
 import { points, scoreRound } from '../public/core/scoring.js';
-import { Room } from '../public/core/room.js';
+import { Room, newRoomState } from '../public/core/room.js';
 
 const load = (f) => fs.readFileSync(new URL('../public/words/' + f, import.meta.url), 'utf8');
 const text = load('full.txt');
@@ -159,11 +159,15 @@ test('stats, achievements and the longest words on the board', () => {
   assert.ok(v.players[0].fresh.includes('streak3'));
 });
 
-test('rooms saved before stats existed still work', () => {
-  const room = new Room({ full, common });
-  room.join({ token: 'aaaaaaaa', name: 'Ann' });
-  Object.assign(room.state.players.p1, { wins: 2, points: 9 });
-  const v = room.view('p1');
+test('groups saved before stats existed start again from zero, once', () => {
+  const state = newRoomState();
+  delete state.statsFrom;
+  state.players.p1 = { id: 'p1', name: 'Ann', token: 'aaaaaaaa', wins: 2, points: 9 };
+  state.changes.added = ['blorf'];
+  const v = new Room({ state, full, common }).view('p1');
   assert.equal(v.records.rounds, 0);
-  assert.deepEqual([v.players[0].wins, v.players[0].stats.rounds, v.players[0].badges], [2, 0, ['first-win']]);
+  assert.deepEqual([v.players[0].wins, v.players[0].points, v.players[0].stats.rounds, v.players[0].badges], [0, 0, 0, []]);
+  assert.deepEqual(v.changes.added, ['blorf'], 'the dictionary stays');
+  state.players.p1.wins = 1;
+  assert.equal(new Room({ state, full, common }).view('p1').players[0].wins, 1);
 });

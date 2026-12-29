@@ -25,6 +25,7 @@ export const newRoomState = () => ({
   changes: emptyChanges(), // this group's dictionary
   round: null,
   rounds: 0,
+  statsFrom: 1, // missing in groups saved before stats existed
 });
 
 export class Room {
@@ -34,6 +35,12 @@ export class Room {
     this.dictionary = dictionary ?? new Dictionary(full, (state.changes ||= emptyChanges()));
     if (dictionary) delete state.changes;
     this.online = new Map(); // player id: open connections
+    // Older groups kept only wins and points. Start those again so every stat counts from the same day.
+    if (!state.statsFrom) {
+      for (const p of Object.values(state.players)) { p.wins = p.points = 0; delete p.stats; }
+      delete state.records;
+      state.statsFrom = 1;
+    }
   }
 
   get deadline() {

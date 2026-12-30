@@ -1,6 +1,17 @@
 # WordPlay
 
-A Boggle-style word game for the family. Everyone plays from their own phone's browser. Nobody needs an account or an app.
+Homemade word games for family and friends. Everyone plays from their own phone's browser. Nobody needs an account or an app. Each group has its own leaderboard and dictionary.
+
+## Not a commercial project
+
+This is a toy for friends and family. It is not sold, carries no ads and is not affiliated with or endorsed by any game company or publisher. The code is licensed for noncommercial use only (see `LICENSE`). The word lists keep their own terms (see `public/words/SCOWL-notice.txt`).
+
+## Games
+
+- **Word Cubes:** everyone races on the same grid of letter cubes.
+- **Honeycomb:** planned.
+
+A new game is listed in `public/core/games.js` and reports each player's wins, points, rounds and badges for the leaderboard.
 
 ## Run it on Cloudflare (recommended)
 

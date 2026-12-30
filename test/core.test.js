@@ -1,3 +1,4 @@
+import { standings } from '../public/core/games.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -157,6 +158,12 @@ test('stats, achievements and the longest words on the board', () => {
   assert.equal(v.players[0].stats.rounds, 3);
   assert.equal(v.records.rounds, 3);
   assert.ok(v.players[0].fresh.includes('streak3'));
+});
+
+test('the leaderboard adds up every game, by wins then badges', () => {
+  const player = (name, ...games) => ({ id: name, name, games: Object.fromEntries(games.map(([wins, badges, rounds], i) => ['g' + i, { wins, badges, rounds, points: 0 }])) });
+  const table = standings([player('Ann', [1, 1, 3]), player('Ben', [1, 0, 2], [2, 1, 2]), player('Cat', [1, 2, 1])]);
+  assert.deepEqual(table.map((p) => [p.name, p.wins, p.badges, p.rounds]), [['Ben', 3, 1, 4], ['Cat', 1, 2, 1], ['Ann', 1, 1, 3]]);
 });
 
 test('groups saved before stats existed start again from zero, once', () => {

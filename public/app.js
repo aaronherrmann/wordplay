@@ -2,6 +2,7 @@ import { live, practice, store, groupDictionary, localDictionary } from './net.j
 import { mountBoard } from './play.js';
 import { defines } from './core/words.js';
 import { ACHIEVEMENTS, BIG } from './core/stats.js';
+import { GAMES, standings } from './core/games.js';
 
 const PREVIEW = document.documentElement.hasAttribute('data-preview'); // no server behind this copy
 const $ = (id) => document.getElementById(id);
@@ -24,6 +25,7 @@ let error = '';
 let asked = null; // the word tapped in the results
 let game = null; // the mounted board
 let shown = '';
+let at = 'games'; // the game this phone is looking at, or 'games' for the picker
 let book = null; // dictionary changes while the dictionary screen is open, else null
 let bookCode = null; // whose dictionary that is: a group code, or null for practice
 let pending = new Map(); // words sent but not answered yet
@@ -46,6 +48,7 @@ const hello = () => ({ token: me.token, name: me.name });
 
 function enter(roomCode) {
   leave();
+  at = 'games';
   code = roomCode;
   store.set('room', code);
   history.replaceState(null, '', '?room=' + code);
@@ -53,6 +56,7 @@ function enter(roomCode) {
 }
 async function enterPractice() {
   leave();
+  at = 'cubes';
   app.innerHTML = '<p class="count">Shuffling the cubes…</p>';
   try { conn = await practice(hello, { onMessage: receive }); } catch { error = 'The word list did not load. Check your connection and try again.'; home(); }
 }
@@ -112,7 +116,7 @@ function home(wanted = '') {
   const join = `<div><label for="code">${mine.length ? 'Join another group' : 'Join a group with its code'}</label><div class="row"><input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"><button value="join">Join</button></div></div>`;
   app.innerHTML = `
     <div class="cubes" aria-hidden="true">${[...'WORDPLAY'].map((c) => `<span>${c}</span>`).join('')}</div>
-    <h1>${wanted ? 'Join the game' : 'Find words faster than your family'}</h1>
+    <h1>${wanted ? 'Join the family games' : 'Word games for the family'}</h1>
     ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
     <form id="home" class="card">
       <div><label for="name">Your name</label><input id="name" maxlength="14" autocomplete="given-name" autocorrect="off" value="${esc(me.name)}"></div>
@@ -123,7 +127,8 @@ function home(wanted = '') {
       ${join}
       <div><button ${mine.length ? '' : 'class="go" '}value="new">Start a new group</button><p class="note">Only if nobody has given you a code. A new group has its own players and dictionary.</p></div>`}
       <button class="quiet" value="practice">Practice against the computer</button>`}
-    </form>`;
+    </form>
+    <p class="fine">A homemade, non-commercial project for friends and family. Not affiliated with or endorsed by any game company or publisher.</p>`;
   error = '';
   $('home').onsubmit = async (e) => {
     e.preventDefault();
@@ -155,13 +160,16 @@ function render() {
     return dictLists();
   }
   book = null;
+  // A round starting pulls everyone in, wherever they were.
+  if (s.phase === 'playing' || s.phase === 'countdown') at = 'cubes';
   if (s.phase === 'playing') return play();
   game?.stop();
   game = null;
-  shown = s.phase;
+  shown = at === 'games' ? 'games' : s.phase;
   app.className = '';
   const focus = document.activeElement?.id;
-  if (s.phase === 'countdown') { app.innerHTML = '<div class="count" role="status">Get ready<b id="n"></b></div>'; tick(); } else if (s.phase === 'results') results();
+  if (s.phase === 'countdown') { app.innerHTML = '<div class="count" role="status">Get ready<b id="n"></b></div>'; tick(); } else if (at === 'games') picker();
+  else if (s.phase === 'results') results();
   else lobby();
   if (focus) $(focus)?.focus();
   if (s.phase === 'countdown') closeDialogs();
@@ -170,11 +178,22 @@ function render() {
 
 const seg = (key, options) => `<div class="seg" role="group">${options.map(([v, label]) => `<button id="set-${key}-${v}" data-do="set" data-k="${key}" data-v="${v}" aria-pressed="${s.settings[key] === v}" ${s.you === s.host ? '' : 'disabled'}>${label}</button>`).join('')}</div>`;
 
-function lobby() {
+function picker() {
   const link = location.origin + location.pathname + '?room=' + code;
+  const online = s.players.filter((p) => p.online).map((p) => (p.id === s.you ? 'you' : p.name));
   app.innerHTML = `
-    <div class="row between"><h1>${code ? 'Who’s in?' : 'Practice'}</h1><button class="quiet" data-do="leave">${code ? 'Switch group' : 'Leave'}</button></div>
-    ${code ? `<section class="card"><div class="row between"><div><h3>Group code</h3><div class="code">${esc(code)}</div></div><button id="share" data-do="share">Send link</button></div><div class="link">${esc(link)}</div></section>` : ''}
+    <div class="row between"><h1>Pick a game</h1><button class="quiet" data-do="leave">Switch group</button></div>
+    <div class="games">${GAMES.map((g) => `<button id="game-${g.id}" data-do="pick" data-game="${g.id}" ${g.ready ? '' : 'disabled'}><b>${g.name}</b><small>${g.id === 'cubes' && s.phase === 'results' ? 'Last round’s results are up.' : g.blurb}</small></button>`).join('')}</div>
+    <section class="card"><h2>Leaderboard</h2><p class="note">All games, for this group. Ranked by wins, then badges.</p>
+      <table class="board-table"><thead><tr><th>Player</th><th>Wins</th><th>Badges</th><th>Rounds</th></tr></thead><tbody>${standings(s.players).map((p) => `<tr class="${p.id === s.you ? 'you' : ''}"><td>${esc(p.name)}</td><td>${p.wins}</td><td>${p.badges}</td><td>${p.rounds}</td></tr>`).join('')}</tbody></table></section>
+    <section class="card"><div class="row between"><div><h3>Group code</h3><div class="code">${esc(code)}</div></div><button id="share" data-do="share">Send link</button></div><div class="link">${esc(link)}</div>
+      <p class="note">Here now: ${esc(online.join(', '))}</p>
+      <button class="quiet" data-do="dict-open">Group dictionary</button></section>`;
+}
+
+function lobby() {
+  app.innerHTML = `
+    <div class="row between"><h1>${code ? 'Word Cubes' : 'Practice'}</h1><button class="quiet" data-do="${code ? 'games' : 'leave'}">${code ? 'All games' : 'Leave'}</button></div>
     <section class="card"><ul class="people">${s.players.map((p) => `<li class="${p.online ? '' : 'off'}"><i></i><b>${esc(p.name)}${p.id === s.you ? ' (you)' : ''}</b>${p.online ? `<span>${p.wins ? plural(p.wins, 'win') : ''}</span>` : ''}${p.id === s.host ? '<em>Host</em>' : ''}${s.you === s.host && p.id !== s.you && code && !p.online ? `<button class="quiet" data-do="remove" data-id="${esc(p.id)}">Remove</button>` : ''}${s.you === s.host && p.id !== s.you && code ? `<button class="quiet" data-do="host" data-id="${esc(p.id)}">Make host</button>` : ''}</li>`).join('')}</ul></section>
     <section class="card">${s.you === s.host ? '' : `<p class="note">Only ${esc(s.players.find((p) => p.id === s.host)?.name)}, the host, can change these.</p>`}<h3>Round length</h3>${seg('seconds', [[60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}
       <h3>Board</h3>${seg('size', [[4, '4 × 4'], [5, '5 × 5']])}
@@ -262,7 +281,7 @@ function results() {
     return list.length ? `<div class="unknown"><p><b>Not in the dictionary.</b> Know what it means? Define it to add it and score it.</p><div class="chips">${list.map((x) => chip(x, p.id)).join('')}</div></div>` : '';
   };
   app.innerHTML = `
-    <div class="row between"><h1>${esc(title)}</h1></div>
+    <div class="row between"><h1>${esc(title)}</h1>${code ? '<button class="quiet" data-do="games">All games</button>' : ''}</div>
     <div class="rank">${ranked.map((p) => `<div class="${top && p.total === top ? 'top' : ''}"><span>${esc(p.name)}</span><i style="width:${top ? (p.total / top) * 100 : 0}%">${p.total}</i></div>`).join('')}</div>
     <p class="note">Tap a word to remove it, or to read a definition someone wrote. Scores update for everyone.</p>
     ${newBadges()}
@@ -291,7 +310,7 @@ function statsCards() {
   return `<section class="card"><h2>Group stats</h2>
       <div class="figures">${figure(g.rounds, 'rounds')}${figure(g.words, 'words found')}${figure(g.best?.points || 0, g.best ? `best round, ${esc(g.best.name)}` : 'best round')}</div>
       ${g.longest ? `<p>Longest word ever: <b>${esc(g.longest.w)}</b> (${esc(g.longest.name)})</p>` : '<p class="note">Play a round to set the first record.</p>'}</section>
-    <section class="card"><h2>Player stats</h2>${[...s.players].sort((a, b) => b.wins - a.wins || b.points - a.points).map(player).join('')}</section>`;
+    <section class="card"><h2>Word Cubes players</h2>${[...s.players].sort((a, b) => b.wins - a.wins || b.points - a.points).map(player).join('')}</section>`;
 }
 function longestCard(r) {
   const who = (ids) => ids.map((id) => s.players.find((p) => p.id === id)?.name).filter(Boolean).join(', ');
@@ -413,6 +432,8 @@ $('define-form').onsubmit = async (e) => {
 
 /* ---- buttons ---- */
 const DO = {
+  pick: (d) => { at = d.game; render(); scrollTo(0, 0); },
+  games: () => { asked = null; at = 'games'; render(); scrollTo(0, 0); },
   start: () => { asked = null; send({ t: 'start' }); },
   lobby: () => { asked = null; send({ t: 'lobby' }); },
   open: (d) => {

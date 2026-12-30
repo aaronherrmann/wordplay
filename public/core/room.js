@@ -268,6 +268,7 @@ export class Room {
         id: p.id, name: p.name, online: !!this.online.get(p.id),
         wins, points: p.points + (gains[p.id]?.points || 0),
         stats, badges, fresh: scores ? badges.filter((b) => !had.includes(b)) : [],
+        games: { cubes: { wins, points: p.points + (gains[p.id]?.points || 0), rounds: stats.rounds, badges: badges.length } },
       };
     });
     if (s.phase === 'countdown') v.round = { startsAt: r.startsAt, size: Math.sqrt(r.board.length) };

@@ -1,4 +1,5 @@
 import { fits, isPangram } from '../public/core/honeycomb.js';
+import { markGuess } from '../public/core/five.js';
 import { standings } from '../public/core/games.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -199,6 +200,43 @@ test('the daily Honeycomb puzzle: words, scores, and closing the day', () => {
   assert.equal(v.honey.last.table[0].name, 'Ann');
   assert.deepEqual(v.players.map((p) => [p.games.honeycomb.wins, p.games.honeycomb.rounds]), [[1, 1], [0, 1]]);
   assert.equal(v.players[0].honey.stats.pangrams, 1);
+});
+
+test('marking a guess handles repeated letters', () => {
+  assert.deepEqual(markGuess('allee', 'apple'), ['hit', 'near', 'miss', 'miss', 'hit']);
+  assert.deepEqual(markGuess('eerie', 'these'), ['near', 'miss', 'miss', 'miss', 'hit']);
+});
+
+test('the daily word: shared, secret until you finish, scored when the day closes', () => {
+  let clock = Date.parse('2027-01-02T15:00:00Z');
+  const room = new Room({ full, common, now: () => clock });
+  const a = room.join({ token: 'aaaaaaaa', name: 'Ann' }).id;
+  const b = room.join({ token: 'bbbbbbbb', name: 'Ben' }).id;
+  room.connect(a); room.connect(b);
+  const { answer, day } = room.state.five;
+  assert.equal(answer.length, 5);
+  const wrong = ['about', 'other', 'which'].find((w) => w !== answer);
+  const say = (id, word, on = day) => room.handle(id, { t: 'five', day: on, word }).reply.why;
+  assert.equal(say(a, 'zzzzz'), 'no');
+  room.handle(a, { t: 'dict', word: 'zzzzz', allowed: true, definition: 'Loud snoring' });
+  assert.equal(say(a, 'zzzzz'), 'ok', 'the group dictionary counts');
+  assert.equal(say(a, answer), 'ok');
+  assert.equal(say(a, wrong), 'over');
+  assert.equal(say(b, wrong), 'ok');
+  let v = room.view(b);
+  assert.equal(v.five.answer, null);
+  assert.ok(!JSON.stringify(v.five).includes(`"${answer}"`));
+  assert.equal(room.view(a).five.answer, answer);
+  assert.deepEqual(v.players.map((p) => p.games.five.rounds), [1, 0]);
+
+  clock += 24 * 3600000;
+  assert.equal(say(b, answer), 'new-day');
+  v = room.view(a);
+  assert.equal(v.five.last.answer, answer);
+  assert.notEqual(room.state.five.answer, answer);
+  assert.deepEqual(v.players.map((p) => [p.games.five.wins, p.games.five.rounds, p.five.stats.solved]), [[1, 1, 1], [0, 1, 0]]);
+  assert.equal(say(a, room.state.five.answer, room.state.five.day), 'ok');
+  assert.equal(room.view(a).players[0].five.stats.streak, 2);
 });
 
 test('groups saved before stats existed start again from zero, once', () => {

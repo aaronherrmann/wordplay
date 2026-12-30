@@ -2,6 +2,7 @@
 // A new game adds itself here and reports {wins, points, rounds, badges} for each player in view().
 export const GAMES = [
   { id: 'cubes', name: 'Word Cubes', blurb: 'Everyone races on the same letter cubes.' },
+  { id: 'five', name: 'Five Letters', blurb: 'Guess the day’s word in six tries.' },
   { id: 'honeycomb', name: 'Honeycomb', blurb: 'A new seven-letter puzzle every day.' },
 ];
 

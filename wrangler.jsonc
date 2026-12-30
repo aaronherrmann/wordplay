@@ -5,5 +5,7 @@
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "durable_objects": { "bindings": [{ "name": "GROUPS", "class_name": "Group" }] },
   "exports": { "Group": { "type": "durable-object", "storage": "sqlite" } },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Each pull request gets a Preview with its own empty groups, apart from the live ones.
+  "previews": { "durable_objects": { "bindings": [{ "name": "GROUPS", "class_name": "Group" }] } }
 }

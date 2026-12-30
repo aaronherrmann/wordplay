@@ -1,3 +1,5 @@
+import { fits, isPangram } from '../public/core/honeycomb.js';
+import { standings } from '../public/core/games.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -157,6 +159,46 @@ test('stats, achievements and the longest words on the board', () => {
   assert.equal(v.players[0].stats.rounds, 3);
   assert.equal(v.records.rounds, 3);
   assert.ok(v.players[0].fresh.includes('streak3'));
+});
+
+test('the leaderboard adds up every game, by wins then badges', () => {
+  const player = (name, ...games) => ({ id: name, name, games: Object.fromEntries(games.map(([wins, badges, rounds], i) => ['g' + i, { wins, badges, rounds, points: 0 }])) });
+  const table = standings([player('Ann', [1, 1, 3]), player('Ben', [1, 0, 2], [2, 1, 2]), player('Cat', [1, 2, 1])]);
+  assert.deepEqual(table.map((p) => [p.name, p.wins, p.badges, p.rounds]), [['Ben', 3, 1, 4], ['Cat', 1, 2, 1], ['Ann', 1, 1, 3]]);
+});
+
+test('the daily Honeycomb puzzle: words, scores, and closing the day', () => {
+  let clock = Date.parse('2027-01-02T15:00:00Z');
+  const room = new Room({ full, common, now: () => clock });
+  const a = room.join({ token: 'aaaaaaaa', name: 'Ann' }).id;
+  const b = room.join({ token: 'bbbbbbbb', name: 'Ben' }).id;
+  room.connect(a); room.connect(b);
+  const h = room.state.honey;
+  assert.equal(h.day, '2027-01-02');
+  assert.equal(new Set(h.letters).size, 7);
+  assert.ok(h.common.length >= 20 && h.common.length <= 60, `${h.common.length} words`);
+  assert.ok(h.common.every((w) => fits(w, h.letters, h.center)));
+  assert.ok(h.common.some((w) => isPangram(w, h.letters)));
+  const big = h.common.find((w) => isPangram(w, h.letters));
+  const say = (id, word, day = h.day) => room.handle(id, { t: 'honey', day, word }).reply;
+  assert.equal(say(a, big).why, 'ok');
+  assert.equal(say(a, big).why, 'again');
+  assert.equal(say(b, h.common.find((w) => w !== big)).why, 'ok');
+  assert.equal(say(a, h.center).why, 'short');
+  assert.equal(say(a, h.center.repeat(19)).why, 'no');
+  assert.equal(room.view(b).honey.words.length, 1, 'other people’s words stay hidden');
+  assert.equal(room.view(b).honey.table.length, 2);
+  assert.equal(room.view(a).players[0].games.honeycomb.rounds, 1);
+  assert.equal(room.view(a).players[0].games.honeycomb.wins, 0, 'no win until the day ends');
+
+  clock += 24 * 3600000;
+  assert.equal(say(a, big).why, 'new-day');
+  const v = room.view(a);
+  assert.equal(v.honey.day, '2027-01-03');
+  assert.equal(v.honey.words.length, 0);
+  assert.equal(v.honey.last.table[0].name, 'Ann');
+  assert.deepEqual(v.players.map((p) => [p.games.honeycomb.wins, p.games.honeycomb.rounds]), [[1, 1], [0, 1]]);
+  assert.equal(v.players[0].honey.stats.pangrams, 1);
 });
 
 test('groups saved before stats existed start again from zero, once', () => {

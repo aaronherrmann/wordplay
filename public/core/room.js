@@ -4,6 +4,7 @@ import { rollBoard, isPath, wordOn, solve } from './board.js';
 import { Dictionary, WordList, cleanWord, emptyChanges } from './words.js';
 import { addRound, addRecords, newStats, earned } from './stats.js';
 import { points, scoreRound } from './scoring.js';
+import { MIN, dayOf, makePuzzle, fits, honeyPoints, isPangram, scoreOf, addDay, newHoneyStats, honeyEarned } from './honeycomb.js';
 
 const COUNTDOWN = 3500;
 const GRACE = 1200; // lets a word sent on the buzzer arrive
@@ -97,6 +98,7 @@ export class Room {
   }
 
   connect(id) {
+    this.daily();
     this.online.set(id, (this.online.get(id) || 0) + 1);
   }
 
@@ -107,13 +109,16 @@ export class Room {
   // Returns {changed, reply}. `changed` means everyone needs a new view.
   handle(id, m) {
     const s = this.state;
-    const late = this.tick();
+    const ticked = this.tick();
+    const late = this.daily() || ticked;
     const done = (changed = false, reply) => ({ changed: changed || late, reply });
     if (!s.players[id] || !m) return done();
     const between = s.phase === 'lobby' || s.phase === 'results';
     switch (m.t) {
       case 'word':
         return done(...this.word(id, m));
+      case 'honey':
+        return done(...this.honey(id, m));
       case 'start':
         if (!between) return done();
         this.start();
@@ -151,6 +156,7 @@ export class Room {
         if (!between || id !== this.host || this.online.get(m.id) || !Object.hasOwn(s.players, String(m.id))) return done();
         delete s.players[m.id];
         if (s.round) delete s.round.entries[m.id];
+        delete s.honey?.found[m.id];
         return done(true);
       default:
         return done();
@@ -169,6 +175,49 @@ export class Room {
     if (mine.length >= MAX_WORDS) return say('closed');
     mine.push(w); // kept even if unknown, so it can be added to the dictionary afterwards
     return this.dictionary.has(w) ? say('ok', { w, pts: points(w) }) : say('no', { w });
+  }
+
+  // Closes yesterday's puzzle and makes today's. Returns true if it did.
+  daily() {
+    const s = this.state;
+    const day = dayOf(this.now());
+    if (s.honey?.day === day) return false;
+    let last = s.honey?.last || null;
+    const old = s.honey;
+    const played = old ? Object.keys(old.found).filter((id) => s.players[id] && this.honeyWords(id).length) : [];
+    if (played.length) {
+      const table = played.map((id) => ({ id, name: s.players[id].name, score: scoreOf(this.honeyWords(id), old.letters) })).sort((a, b) => b.score - a.score);
+      for (const { id, score } of table) {
+        const p = s.players[id];
+        p.honey = addDay(p.honey, this.honeyWords(id), old);
+        // A win needs someone to beat.
+        if (table.length > 1 && score === table[0].score) p.honey.wins++;
+      }
+      const said = new Set(played.flatMap((id) => old.found[id]));
+      last = { day: old.day, letters: old.letters, center: old.center, table: table.map(({ name, score }) => ({ name, score })), missed: byLength(old.common.filter((w) => !said.has(w) && this.dictionary.has(w))).slice(0, 24) };
+    }
+    s.honey = { day, ...makePuzzle(this.common, this.random), found: {}, last };
+    return true;
+  }
+
+  // A player's words today that still count.
+  honeyWords(id) {
+    return (this.state.honey.found[id] || []).filter((w) => this.dictionary.has(w));
+  }
+
+  honey(id, { day, word }) {
+    const h = this.state.honey;
+    const w = cleanWord(word);
+    const say = (why, extra) => [why === 'ok', { t: 'honey', word: w, why, ...extra }];
+    if (day !== h.day) return say('new-day');
+    if (w.length < MIN) return say('short');
+    if (!fits(w, h.letters, h.center)) return say(w.includes(h.center) ? 'letters' : 'center');
+    if (!this.dictionary.has(w)) return say('no');
+    const mine = (h.found[id] ||= []);
+    if (mine.includes(w)) return say('again');
+    if (mine.length >= MAX_WORDS) return say('full');
+    mine.push(w);
+    return say('ok', { pts: honeyPoints(w, h.letters), pangram: isPangram(w, h.letters) });
   }
 
   start() {
@@ -248,6 +297,7 @@ export class Room {
   }
 
   view(id) {
+    this.daily();
     const s = this.state;
     const r = s.round;
     const gains = this.gains();
@@ -264,12 +314,28 @@ export class Room {
       const stats = scores ? addRound(before, scores[p.id], gains[p.id]?.wins > 0) : before;
       const badges = earned(stats, wins);
       const had = earned(before, p.wins);
+      const comb = addDay(p.honey, this.honeyWords(p.id), s.honey);
+      const combBadges = honeyEarned(comb);
       return {
         id: p.id, name: p.name, online: !!this.online.get(p.id),
         wins, points: p.points + (gains[p.id]?.points || 0),
         stats, badges, fresh: scores ? badges.filter((b) => !had.includes(b)) : [],
+        games: {
+          cubes: { wins, points: p.points + (gains[p.id]?.points || 0), rounds: stats.rounds, badges: badges.length },
+          honeycomb: { wins: comb.wins, points: comb.points, rounds: comb.days, badges: combBadges.length },
+        },
+        honey: { stats: comb, badges: combBadges },
       };
     });
+    const h = s.honey;
+    v.honey = {
+      day: h.day, letters: h.letters, center: h.center, goal: h.goal, last: h.last,
+      words: this.honeyWords(id).map((w) => ({ w, pts: honeyPoints(w, h.letters), pangram: isPangram(w, h.letters) })),
+      // Other people's scores only: their words would give the puzzle away.
+      table: Object.keys(h.found).filter((p) => s.players[p] && this.honeyWords(p).length)
+        .map((p) => ({ id: p, score: scoreOf(this.honeyWords(p), h.letters), words: this.honeyWords(p).length }))
+        .sort((a, b) => b.score - a.score),
+    };
     if (s.phase === 'countdown') v.round = { startsAt: r.startsAt, size: Math.sqrt(r.board.length) };
     if (s.phase === 'playing') {
       const known = (list = []) => list.filter((w) => this.dictionary.has(w));

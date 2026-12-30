@@ -239,6 +239,48 @@ test('the daily word: shared, secret until you finish, scored when the day close
   assert.equal(room.view(a).players[0].five.stats.streak, 2);
 });
 
+test('timed rounds of Honeycomb and Five Letters, started any time', () => {
+  let clock = Date.parse('2027-01-02T15:00:00Z');
+  const room = new Room({ full, common, now: () => clock });
+  const a = room.join({ token: 'aaaaaaaa', name: 'Ann' }).id;
+  const b = room.join({ token: 'bbbbbbbb', name: 'Ben' }).id;
+  room.connect(a); room.connect(b);
+  const begin = (game) => { room.handle(a, { t: 'start', game }); clock = room.deadline; room.tick(); return room.state.round; };
+  const say = (id, word) => room.handle(id, { t: 'rword', round: room.state.rounds, word }).reply.why;
+
+  let r = begin('five');
+  const answer = r.answer;
+  assert.notEqual(answer, room.state.five.answer, 'never the daily word');
+  const wrong = ['about', 'other', 'which'].find((w) => w !== answer);
+  assert.equal(say(a, 'zzzzz'), 'no');
+  assert.equal(say(a, answer), 'ok');
+  assert.equal(say(a, wrong), 'over');
+  assert.ok(!JSON.stringify(room.view(b).round).includes(`"${answer}"`), 'the word stays secret');
+  clock += 1000;
+  say(b, answer);
+  assert.equal(room.state.phase, 'results', 'ends once everyone has finished');
+  let v = room.view(a);
+  assert.equal(v.round.answer, answer);
+  assert.deepEqual(v.round.unknown[a], ['zzzzz']);
+  assert.deepEqual(v.players.map((p) => [p.games.five.wins, p.games.five.rounds, p.games.cubes.rounds]), [[1, 1, 0], [0, 1, 0]]);
+
+  r = begin('honeycomb');
+  const [x, y] = r.common;
+  assert.equal(say(a, x), 'ok');
+  assert.equal(say(a, y), 'ok');
+  assert.equal(say(b, x), 'ok');
+  room.handle(a, { t: 'done', on: true }); room.handle(b, { t: 'done', on: true });
+  v = room.view(a);
+  assert.ok(v.round.scores[a].total > v.round.scores[b].total);
+  assert.deepEqual(v.players.map((p) => [p.games.honeycomb.wins, p.games.honeycomb.rounds]), [[1, 1], [0, 1]]);
+
+  r = begin(); // back to the cubes, with nothing counted twice
+  v = room.view(a);
+  assert.deepEqual(v.players.map((p) => [p.games.five.wins, p.games.five.rounds, p.games.honeycomb.wins, p.games.honeycomb.rounds]), [[1, 1, 1, 1], [0, 1, 0, 1]]);
+  assert.equal(r.game, 'cubes');
+  assert.equal(v.players[0].five.stats.streak, 0, 'timed rounds leave the daily streak alone');
+});
+
 test('groups saved before stats existed start again from zero, once', () => {
   const state = newRoomState();
   delete state.statsFrom;

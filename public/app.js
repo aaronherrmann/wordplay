@@ -31,7 +31,8 @@ let at = 'games'; // the game this phone is looking at, or 'games' for the picke
 let typed = ''; // the Honeycomb word being spelled
 let note = null; // the answer to the last Honeycomb word
 let shuffled = null; // {day, outer}: the order of the six outer letters on this phone
-let five = { day: '', typed: '', note: null }; // the guess being typed
+let five = { key: '', typed: '', note: null }; // the guess being typed
+let tab = 'daily'; // 'daily' or 'timed', on the Honeycomb and Five Letters screens
 let book = null; // dictionary changes while the dictionary screen is open, else null
 let bookCode = null; // whose dictionary that is: a group code, or null for practice
 let pending = new Map(); // words sent but not answered yet
@@ -76,7 +77,8 @@ function leave() {
   pending.clear();
   typed = '';
   note = shuffled = null;
-  five = { day: '', typed: '', note: null };
+  five = { key: '', typed: '', note: null };
+  tab = 'daily';
   $('net').hidden = true;
 }
 
@@ -117,6 +119,11 @@ function receive(m) {
   if (m.t === 'honey') {
     note = m;
     if (at === 'honeycomb' && !book) honeycomb();
+  }
+  if (m.t === 'rword') {
+    if (at !== 'round' || s.phase !== 'playing') return;
+    if (s.round.game === 'five') { five.note = m; if (m.why === 'ok') five.typed = ''; } else note = m;
+    roundPlay();
   }
   if (m.t === 'five') {
     five.note = m;
@@ -180,23 +187,27 @@ function render() {
     return dictLists();
   }
   book = null;
-  // A round starting pulls everyone in, except someone in the middle of their daily puzzle.
-  const starting = s.phase === 'playing' || s.phase === 'countdown';
-  const solo = at === 'honeycomb' || at === 'five';
-  if (starting && !solo) at = 'cubes';
+  // A round starting pulls everyone in, except someone in the middle of a daily puzzle.
+  const game = s.round?.game || 'cubes';
+  const live = s.phase === 'playing' || s.phase === 'countdown';
+  const solo = (at === 'honeycomb' || at === 'five') && tab === 'daily';
+  if (live && !solo) at = game === 'cubes' ? 'cubes' : 'round';
+  if (at === 'round' && (s.phase === 'lobby' || game === 'cubes')) at = game === 'cubes' ? 'cubes' : 'games';
   if (s.phase === 'playing' && at === 'cubes') return play();
-  game?.stop();
-  game = null;
-  shown = at === 'cubes' ? s.phase : at;
+  if (s.phase === 'playing' && at === 'round') return roundPlay();
+  game_stop();
+  shown = at === 'cubes' || at === 'round' ? s.phase : at;
   app.className = '';
   const focus = document.activeElement?.id;
   if (at === 'honeycomb') honeycomb();
   else if (at === 'five') fiveLetters();
-  else if (s.phase === 'countdown') { app.innerHTML = '<div class="count" role="status">Get ready<b id="n"></b></div>'; tick(); } else if (at === 'games') picker();
-  else if (s.phase === 'results') results();
+  else if (at === 'games') picker();
+  else if (s.phase === 'countdown') { app.innerHTML = '<div class="count" role="status">Get ready<b id="n"></b></div>'; tick(); }
+  else if (at === 'round') roundResults();
+  else if (s.phase === 'results' && game === 'cubes') results();
   else lobby();
   if (focus) $(focus)?.focus();
-  if (s.phase === 'countdown' && at === 'cubes') closeDialogs();
+  if (s.phase === 'countdown' && (at === 'cubes' || at === 'round')) closeDialogs();
   closeStale();
 }
 
@@ -207,7 +218,7 @@ function picker() {
   const online = s.players.filter((p) => p.online).map((p) => (p.id === s.you ? 'you' : p.name));
   app.innerHTML = `
     <div class="row between"><h1>Pick a game</h1><button class="quiet" data-do="leave">Switch group</button></div>
-    <div class="games">${GAMES.map((g) => `<button id="game-${g.id}" data-do="pick" data-game="${g.id}"><b>${g.name}</b><small>${g.id === 'cubes' && s.phase === 'results' ? 'Last round’s results are up.' : g.blurb}</small></button>`).join('')}</div>
+    <div class="games">${GAMES.map((g) => `<button id="game-${g.id}" data-do="pick" data-game="${g.id}"><b>${g.name}</b><small>${g.id === 'cubes' && s.phase === 'results' && (s.round.game || 'cubes') === 'cubes' ? 'Last round’s results are up.' : g.blurb}</small></button>`).join('')}</div>
     <section class="card"><h2>Leaderboard</h2><p class="note">All games, for this group. Ranked by wins, then badges.</p>
       <table class="board-table"><thead><tr><th>Player</th><th>Wins</th><th>Badges</th><th>Played</th></tr></thead><tbody>${standings(s.players).map((p) => `<tr class="${p.id === s.you ? 'you' : ''}"><td>${esc(p.name)}</td><td>${p.wins}</td><td>${p.badges}</td><td>${p.rounds}</td></tr>`).join('')}</tbody></table></section>
     <section class="card"><div class="row between"><div><h3>Group code</h3><div class="code">${esc(code)}</div></div><button id="share" data-do="share">Send link</button></div><div class="link">${esc(link)}</div>
@@ -226,6 +237,11 @@ function lobby() {
       <button class="quiet" data-do="dict-open">${code ? 'Group dictionary' : 'Practice dictionary'}</button></section>
     ${statsCards()}
     <div class="stay" style="grid-template-columns:1fr"><button class="go" id="start" data-do="start">Start round</button></div>`;
+}
+
+function game_stop() {
+  game?.stop();
+  game = null;
 }
 
 function play() {
@@ -319,44 +335,69 @@ function results() {
 
 /* ---- Honeycomb ---- */
 const SAID = { again: 'Already found', short: 'Words need 4 letters', center: 'Use the middle letter', letters: 'Only these seven letters', no: 'Not in the dictionary', 'new-day': 'There’s a new puzzle today', full: 'That’s enough for one day' };
-function honeycomb() {
-  const h = s.honey;
-  const score = h.words.reduce((n, x) => n + x.pts, 0);
-  if (shuffled?.day !== h.day) { shuffled = { day: h.day, outer: [...h.letters.slice(1)] }; typed = ''; note = null; }
+// The hexagons and buttons, shared by the daily puzzle and timed rounds.
+function comb(p) {
+  if (shuffled?.key !== p.letters) { shuffled = { key: p.letters, outer: [...p.letters.slice(1)] }; typed = ''; note = null; }
   const cell = (c, mid) => `<button type="button" class="cell${mid ? ' mid' : ''}" data-do="letter" data-c="${c}">${c.toUpperCase()}</button>`;
   const o = shuffled.outer;
-  const name = (id) => esc(s.players.find((p) => p.id === id)?.name || '');
-  const table = (rows) => `<table class="board-table"><tbody>${rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
-  const starting = s.phase === 'playing' || s.phase === 'countdown';
-  const last = h.last;
-  app.className = '';
-  app.innerHTML = `
-    <div class="row between"><h1>Honeycomb</h1><button class="quiet" data-do="games">All games</button></div>
-    ${starting ? '<button class="go" data-do="pick" data-game="cubes">A Word Cubes round is on. Join</button>' : ''}
-    <div><div class="row between"><b>${rankOf(score, h.goal)}</b><span>${plural(score, 'point')}</span></div><div class="time"><i style="transform:scaleX(${Math.min(1, score / h.goal)})"></i></div></div>
-    <div id="spelling" aria-live="polite">${esc(typed.toUpperCase())}</div>
-    <p class="said" role="status">${note && !typed ? `<b>${esc(note.word)}</b> ${note.why === 'ok' ? `${note.pangram ? 'uses all seven! ' : ''}+${note.pts}` : SAID[note.why]}` : ''}</p>
-    ${note?.why === 'no' && !typed ? `<button class="quiet" data-do="define" data-w="${esc(note.word)}" ${starting ? 'disabled' : ''}>Know what it means? Define it to add it</button>` : ''}
-    <div class="comb"><div>${cell(o[0])}${cell(o[1])}</div><div>${cell(o[2])}${cell(h.center, true)}${cell(o[3])}</div><div>${cell(o[4])}${cell(o[5])}</div></div>
-    <div class="row keys"><button data-do="rub">Delete</button><button data-do="shuffle">Shuffle</button><button data-do="enter">Enter</button></div>
-    <section class="card"><h2>Your words (${h.words.length})</h2><div class="chips">${[...h.words].sort((a, b) => (a.w < b.w ? -1 : 1)).map((x) => `<span class="word${x.pangram ? ' all' : ''}">${esc(x.w)}</span>`).join('') || 'None yet today. Every word uses the middle letter.'}</div></section>
-    <section class="card"><h2>Today</h2>${h.table.length ? table(h.table.map((r) => [name(r.id), `${r.score} <small>(${plural(r.words, 'word')})</small>`])) : '<p class="note">Nobody has scored yet.</p>'}</section>
-    ${last ? `<section class="card"><h2>Last puzzle</h2>${table(last.table.map((r) => [esc(r.name), r.score]))}${last.missed.length ? `<p class="note">Everyday words nobody found: ${esc(last.missed.join(', '))}</p>` : ''}</section>` : ''}
-    <section class="card"><h2>Honeycomb players</h2>${s.players.filter((p) => p.honey.stats.days).map((p) => `<div class="player"><h3>${esc(p.name)}</h3><p>${plural(p.honey.stats.days, 'day')}, ${plural(p.honey.stats.wins, 'win')}, ${p.honey.stats.points} points, best day ${p.honey.stats.best}</p><div class="badges">${p.honey.badges.map((id) => `<span>${esc(HONEY_BADGES.find((b) => b.id === id).name)}</span>`).join('')}</div></div>`).join('') || '<p class="note">Stats start with your first word.</p>'}</section>`;
+  return `<div id="spelling" aria-live="polite">${esc(typed.toUpperCase())}</div>
+    <p class="said" role="status">${note && !typed ? `<b>${esc(note.word)}</b> ${note.why === 'ok' ? `${note.pangram ? 'uses all seven! ' : ''}+${note.pts}` : SAID[note.why] || ''}` : ''}</p>
+    <div class="comb"><div>${cell(o[0])}${cell(o[1])}</div><div>${cell(o[2])}${cell(p.center, true)}${cell(o[3])}</div><div>${cell(o[4])}${cell(o[5])}</div></div>
+    <div class="row keys"><button data-do="rub">Delete</button><button data-do="shuffle">Shuffle</button><button data-do="enter">Enter</button></div>`;
 }
+const wordChips = (words, none) => `<div class="chips">${[...words].sort((a, b) => (a.w < b.w ? -1 : 1)).map((x) => `<span class="word${x.pangram ? ' all' : ''}">${esc(x.w)}</span>`).join('') || none}</div>`;
+const playerName = (id) => esc(s.players.find((p) => p.id === id)?.name || '');
+const table = (rows) => `<table class="board-table"><tbody>${rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
+const starting = () => s.phase === 'playing' || s.phase === 'countdown';
+// Title, the daily/timed switch, and a way into a round that is already going.
+function soloHead(title) {
+  const on = starting() ? GAMES.find((g) => g.id === (s.round.game || 'cubes')) : null;
+  return `<div class="row between"><h1>${title}</h1><button class="quiet" data-do="games">All games</button></div>
+    ${on ? `<button class="go" data-do="pick" data-game="${on.id}">A ${on.name} round is on. Join</button>` : ''}
+    <div class="seg tabs" role="group">${[['daily', 'Daily puzzle'], ['timed', 'Timed round']].map(([v, label]) => `<button id="tab-${v}" data-do="tab" data-v="${v}" aria-pressed="${tab === v}">${label}</button>`).join('')}</div>`;
+}
+const timedCard = (game, how) => `<section class="card"><h2>Race each other now</h2><p class="note">${how}</p>
+    <h3>Round length</h3>${seg('seconds', [[60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}
+    ${s.you === s.host ? '' : '<p class="note">Only the host can change the length.</p>'}
+    <button class="go" id="start" data-do="start" data-game="${game}" ${starting() ? 'disabled' : ''}>Start a timed round</button></section>`;
+const honeyPlayers = () => `<section class="card"><h2>Honeycomb players</h2>${s.players.filter((p) => p.honey.stats.days || p.honey.stats.rounds).map((p) => `<div class="player"><h3>${esc(p.name)}</h3><p>${plural(p.honey.stats.days, 'day')}, ${plural(p.honey.stats.rounds || 0, 'timed round')}, ${plural(p.honey.stats.wins, 'win')}, ${p.honey.stats.points} points</p><div class="badges">${p.honey.badges.map((id) => `<span>${esc(HONEY_BADGES.find((b) => b.id === id).name)}</span>`).join('')}</div></div>`).join('') || '<p class="note">Stats start with your first word.</p>'}</section>`;
+
+function honeycomb() {
+  app.className = '';
+  if (tab === 'timed') {
+    app.innerHTML = `${soloHead('Honeycomb')}${timedCard('honeycomb', 'Fresh letters for everyone. Most points when the clock stops wins.')}${honeyPlayers()}`;
+    return;
+  }
+  const h = s.honey;
+  const board = comb(h);
+  const score = h.words.reduce((n, x) => n + x.pts, 0);
+  const last = h.last;
+  app.innerHTML = `
+    ${soloHead('Honeycomb')}
+    <div><div class="row between"><b>${rankOf(score, h.goal)}</b><span>${plural(score, 'point')}</span></div><div class="time"><i style="transform:scaleX(${Math.min(1, score / h.goal)})"></i></div></div>
+    ${board}
+    ${note?.why === 'no' && !typed ? `<button class="quiet" data-do="define" data-w="${esc(note.word)}" ${starting() ? 'disabled' : ''}>Know what it means? Define it to add it</button>` : ''}
+    <section class="card"><h2>Your words (${h.words.length})</h2>${wordChips(h.words, 'None yet today. Every word uses the middle letter.')}</section>
+    <section class="card"><h2>Today</h2>${h.table.length ? table(h.table.map((r) => [playerName(r.id), `${r.score} <small>(${plural(r.words, 'word')})</small>`])) : '<p class="note">Nobody has scored yet.</p>'}</section>
+    ${last ? `<section class="card"><h2>Last puzzle</h2>${table(last.table.map((r) => [esc(r.name), r.score]))}${last.missed.length ? `<p class="note">Everyday words nobody found: ${esc(last.missed.join(', '))}</p>` : ''}</section>` : ''}
+    ${honeyPlayers()}`;
+}
+// Which letter game is on screen and accepting input.
+const typing = () => (at === 'round' ? (s.phase === 'playing' ? s.round.game : null) : (at === 'honeycomb' || at === 'five') && tab === 'daily' ? at : null);
+const redraw = () => (at === 'round' ? roundPlay() : at === 'five' ? fiveLetters() : honeycomb());
 function spell(next) {
   typed = next.slice(0, 19);
   note = null;
-  honeycomb();
+  redraw();
 }
 function enterWord() {
   if (!typed) return;
-  send({ t: 'honey', day: s.honey.day, word: typed });
+  send(at === 'round' ? { t: 'rword', round: s.rounds, word: typed } : { t: 'honey', day: s.honey.day, word: typed });
   typed = '';
-  honeycomb();
+  redraw();
 }
 addEventListener('keydown', (e) => {
-  if (at !== 'honeycomb' || !s || book || define.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!s || typing() !== 'honeycomb' || book || define.open || e.ctrlKey || e.metaKey || e.altKey) return;
   if (/^[a-z]$/i.test(e.key)) spell(typed + e.key.toLowerCase());
   else if (e.key === 'Backspace') spell(typed.slice(0, -1));
   else if (e.key === 'Enter' && !e.target.closest?.('button')) enterWord();
@@ -367,48 +408,105 @@ addEventListener('keydown', (e) => {
 /* ---- Five Letters ---- */
 const GUESSED = { short: 'Type five letters', no: 'Not in the dictionary', again: 'You already tried that', over: 'You’re done for today', 'new-day': 'There’s a new word today' };
 const KEYS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-function fiveLetters() {
-  const f = s.five;
-  if (five.day !== f.day) five = { day: f.day, typed: '', note: null };
+// The grid of guesses and the keyboard, shared by the daily word and timed rounds.
+const markName = { hit: 'right place', near: 'wrong place', miss: 'not in the word' };
+const guessRow = (letters, marks = []) => `<div class="guess">${Array.from({ length: LENGTH }, (_, i) => `<span class="${marks[i] || ''}"${marks[i] ? ` aria-label="${letters[i]}, ${markName[marks[i]]}"` : ''}>${(letters[i] || '').toUpperCase()}</span>`).join('')}</div>`;
+function fiveBoard(key, past, over, status) {
+  if (five.key !== key) five = { key, typed: '', note: null };
   const { typed: now, note: said } = five;
-  const over = !!f.answer;
   const rank = { miss: 1, near: 2, hit: 3 };
   const best = {};
-  for (const r of f.rows) [...r.w].forEach((c, i) => { if (!best[c] || rank[r.marks[i]] > rank[best[c]]) best[c] = r.marks[i]; });
-  const row = (letters, marks = []) => `<div class="guess">${Array.from({ length: LENGTH }, (_, i) => `<span class="${marks[i] || ''}"${marks[i] ? ` aria-label="${letters[i]}, ${{ hit: 'right place', near: 'wrong place', miss: 'not in the word' }[marks[i]]}"` : ''}>${(letters[i] || '').toUpperCase()}</span>`).join('')}</div>`;
-  const rows = f.rows.map((r) => row(r.w, r.marks));
-  if (!over) rows.push(row(now));
-  while (rows.length < TRIES) rows.push(row(''));
-  const key = (c) => `<button type="button" class="${best[c] || ''}" data-do="key" data-c="${c}">${c.toUpperCase()}</button>`;
-  const name = (id) => esc(s.players.find((p) => p.id === id)?.name || '');
-  const table = (list) => `<table class="board-table"><tbody>${list.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
-  const starting = s.phase === 'playing' || s.phase === 'countdown';
+  for (const r of past) [...r.w].forEach((c, i) => { if (!best[c] || rank[r.marks[i]] > rank[best[c]]) best[c] = r.marks[i]; });
+  const rows = past.map((r) => guessRow(r.w, r.marks));
+  if (!over) rows.push(guessRow(now));
+  while (rows.length < TRIES) rows.push(guessRow(''));
+  const button = (c) => `<button type="button" class="${best[c] || ''}" data-do="key" data-c="${c}">${c.toUpperCase()}</button>`;
+  return `<div class="guesses">${rows.join('')}</div>
+    <p class="said" role="status">${over ? status : said && said.why !== 'ok' ? `<b>${esc(said.word)}</b> ${GUESSED[said.why] || ''}` : ''}</p>
+    ${over ? '' : `<div class="keyboard">${KEYS.map((line, i) => `<div>${i === 2 ? '<button type="button" class="wide" data-do="guess">Enter</button>' : ''}${[...line].map(button).join('')}${i === 2 ? '<button type="button" class="wide" data-do="unkey" aria-label="Delete">⌫</button>' : ''}</div>`).join('')}</div>`}`;
+}
+const fivePlayers = () => `<section class="card"><h2>Five Letters players</h2>${s.players.filter((p) => p.five.stats.days || p.five.stats.rounds).map((p) => `<div class="player"><h3>${esc(p.name)}</h3><p>${p.five.stats.solved} of ${p.five.stats.days + (p.five.stats.rounds || 0)} solved, ${plural(p.five.stats.wins, 'win')}, daily streak ${p.five.stats.streak} (best ${p.five.stats.bestStreak})</p><div class="badges">${p.five.badges.map((id) => `<span>${esc(FIVE_BADGES.find((b) => b.id === id).name)}</span>`).join('')}</div></div>`).join('') || '<p class="note">Stats start with your first finished word.</p>'}</section>`;
+
+function fiveLetters() {
   app.className = '';
+  if (tab === 'timed') {
+    app.innerHTML = `${soloHead('Five Letters')}${timedCard('five', 'A fresh word for everyone. Fewest guesses wins, and a tie goes to whoever solved it first.')}${fivePlayers()}`;
+    return;
+  }
+  const f = s.five;
+  const over = !!f.answer;
+  const board = fiveBoard(f.day, f.rows, over, f.solved ? `Solved in ${f.solved}!` : `The word was <b>${esc(f.answer)}</b>`);
+  const said = five.note;
   app.innerHTML = `
-    <div class="row between"><h1>Five Letters</h1><button class="quiet" data-do="games">All games</button></div>
-    ${starting ? '<button class="go" data-do="pick" data-game="cubes">A Word Cubes round is on. Join</button>' : ''}
-    <div class="guesses">${rows.join('')}</div>
-    <p class="said" role="status">${over ? (f.solved ? `Solved in ${f.solved}!` : `The word was <b>${esc(f.answer)}</b>`) : said && said.why !== 'ok' ? `<b>${esc(said.word)}</b> ${GUESSED[said.why]}` : ''}</p>
-    ${said?.why === 'no' && !over ? `<button class="quiet" data-do="define" data-w="${esc(said.word)}" ${starting ? 'disabled' : ''}>Know what it means? Define it to add it</button>` : ''}
-    ${over ? '<p class="note" style="text-align:center">A new word arrives at midnight Eastern.</p>' : `<div class="keyboard">${KEYS.map((line, i) => `<div>${i === 2 ? '<button type="button" class="wide" data-do="guess">Enter</button>' : ''}${[...line].map(key).join('')}${i === 2 ? '<button type="button" class="wide" data-do="unkey" aria-label="Delete">⌫</button>' : ''}</div>`).join('')}</div>`}
-    <section class="card"><h2>Today</h2>${f.table.length ? table(f.table.map((r) => [name(r.id), r.solved ? `Solved in ${r.tries}` : r.done ? 'Missed it' : plural(r.tries, 'guess').replace('guesss', 'guesses')])) : '<p class="note">Nobody has guessed yet.</p>'}</section>
+    ${soloHead('Five Letters')}
+    ${board}
+    ${said?.why === 'no' && !over ? `<button class="quiet" data-do="define" data-w="${esc(said.word)}" ${starting() ? 'disabled' : ''}>Know what it means? Define it to add it</button>` : ''}
+    ${over ? '<p class="note" style="text-align:center">A new daily word arrives at midnight Eastern. Play a timed round any time.</p>' : ''}
+    <section class="card"><h2>Today</h2>${f.table.length ? table(f.table.map((r) => [playerName(r.id), r.solved ? `Solved in ${r.tries}` : r.done ? 'Missed it' : `${r.tries} ${r.tries === 1 ? 'guess' : 'guesses'}`])) : '<p class="note">Nobody has guessed yet.</p>'}</section>
     ${f.last ? `<section class="card"><h2>Last word: ${esc(f.last.answer.toUpperCase())}</h2>${table(f.last.table.map((r) => [esc(r.name), r.tries ? `Solved in ${r.tries}` : 'Missed it']))}</section>` : ''}
-    <section class="card"><h2>Five Letters players</h2>${s.players.filter((p) => p.five.stats.days).map((p) => `<div class="player"><h3>${esc(p.name)}</h3><p>${p.five.stats.solved} of ${p.five.stats.days} solved, ${plural(p.five.stats.wins, 'win')}, streak ${p.five.stats.streak} (best ${p.five.stats.bestStreak})</p><div class="badges">${p.five.badges.map((id) => `<span>${esc(FIVE_BADGES.find((b) => b.id === id).name)}</span>`).join('')}</div></div>`).join('') || '<p class="note">Stats start with your first finished word.</p>'}</section>`;
+    ${fivePlayers()}`;
 }
 function typeGuess(next) {
-  if (s.five.answer) return;
+  const r = at === 'round' ? s.round : null;
+  if (r ? r.done[s.you] && (r.solved || r.rows.length >= TRIES) : s.five.answer) return;
   five.typed = next.slice(0, LENGTH);
   five.note = null;
-  fiveLetters();
+  redraw();
 }
 function sendGuess() {
-  if (s.five.answer || !five.typed) return;
+  if (!five.typed) return;
   if (five.typed.length < LENGTH) five.note = { word: five.typed, why: 'short' };
-  else send({ t: 'five', day: s.five.day, word: five.typed });
-  fiveLetters();
+  else send(at === 'round' ? { t: 'rword', round: s.rounds, word: five.typed } : { t: 'five', day: s.five.day, word: five.typed });
+  redraw();
+}
+
+/* ---- timed rounds of Honeycomb and Five Letters ---- */
+function roundPlay() {
+  const r = s.round;
+  const honey = r.game === 'honeycomb';
+  if (shown !== 'round' + s.rounds) {
+    game_stop();
+    shown = 'round' + s.rounds;
+    typed = '';
+    note = shuffled = null;
+    five = { key: 'r' + s.rounds, typed: '', note: null };
+    closeDialogs();
+    keepAwake();
+    scrollTo(0, 0);
+  }
+  app.className = '';
+  const over = !honey && (r.solved || r.rows.length >= TRIES);
+  const rivals = s.players.filter((p) => p.id !== s.you && p.online).map((p) => `<span>${esc(p.name)} <b>${r.done[p.id] ? 'done' : r.counts[p.id]}</b></span>`).join('');
+  const body = honey ? comb(r) : fiveBoard('r' + s.rounds, r.rows, over, r.solved ? `Solved in ${r.solved}! Waiting for the others.` : 'Out of guesses. Waiting for the others.');
+  app.innerHTML = `<div class="bar"><div id="clock" role="timer"></div><div class="rivals">${rivals}</div></div><div class="time"><i id="left"></i></div>
+    ${body}
+    ${honey ? `<div class="bar"><b>${plural(r.mine.length, 'word')}, ${plural(r.mine.reduce((n, x) => n + x.pts, 0), 'point')}</b><button class="quiet" data-do="done">${r.done[s.you] ? 'Keep looking' : 'I’m done'}</button></div>${wordChips(r.mine, '')}`
+      : over ? '' : `<button class="quiet" data-do="done">${r.done[s.you] ? 'Keep guessing' : 'Give up'}</button>`}`;
+  tick();
+}
+function roundResults() {
+  const r = s.round;
+  const honey = r.game === 'honeycomb';
+  const ranked = Object.entries(r.scores).map(([id, x]) => ({ id, ...x })).sort((a, b) => b.total - a.total || (a.at || 0) - (b.at || 0));
+  const top = ranked[0];
+  const tied = top?.total ? ranked.filter((x) => x.total === top.total && (x.at || 0) === (top.at || 0)) : [];
+  const title = !tied.length ? 'Nobody scored' : tied.length > 1 ? `${tied.map((x) => playerName(x.id)).join(' and ')} tie` : top.id === s.you ? 'You win!' : `${playerName(top.id)} wins`;
+  const add = (list) => (list.length ? `<div class="unknown"><p><b>Not in the dictionary.</b> Know what it means? Define it to add it.</p><div class="chips">${list.map((w) => `<button class="no" data-do="define" data-w="${esc(w)}"><span>${esc(w)}</span><b>Add</b></button>`).join('')}</div></div>` : '');
+  const card = (x) => {
+    const head = `<div class="row between"><h2>${x.id === s.you ? 'You' : playerName(x.id)}</h2><span class="note">${honey ? plural(x.total, 'point') : x.tries ? `Solved in ${x.tries}, ${Math.round((x.at - r.startsAt) / 1000)}s` : 'Missed it'}</span></div>`;
+    if (!honey) return `<section class="card">${head}<div class="guesses small">${x.rows.map((g) => guessRow(g.w, g.marks)).join('')}</div>${add((r.unknown[x.id] || []).filter((w) => s.changes.added.indexOf(w) < 0))}</section>`;
+    return `<section class="card">${head}<div class="chips">${x.words.filter((w) => w.status === 'ok').map((w) => `<span class="word">${esc(w.w)} <b>${w.pts}</b></span>`).join('') || 'No words scored'}</div>${add(x.words.filter((w) => w.status === 'no').map((w) => w.w))}</section>`;
+  };
+  app.innerHTML = `
+    <div class="row between"><h1>${title}</h1><button class="quiet" data-do="games">All games</button></div>
+    ${honey ? '' : `<p>The word was <b>${esc(r.answer.toUpperCase())}</b></p>`}
+    ${ranked.map(card).join('')}
+    ${honey && r.missed.length ? `<section class="card"><h2>Everyday words nobody found</h2><p>${esc(r.missed.join(', '))}</p></section>` : ''}
+    ${honey ? honeyPlayers() : fivePlayers()}
+    <div class="stay"><button class="go" id="start" data-do="start" data-game="${r.game}">Next round</button><button class="go" data-do="daily" data-game="${r.game}" style="background:var(--ivory)">Daily</button></div>`;
 }
 addEventListener('keydown', (e) => {
-  if (at !== 'five' || !s || book || define.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!s || typing() !== 'five' || book || define.open || e.ctrlKey || e.metaKey || e.altKey) return;
   if (/^[a-z]$/i.test(e.key)) typeGuess(five.typed + e.key.toLowerCase());
   else if (e.key === 'Backspace') typeGuess(five.typed.slice(0, -1));
   else if (e.key === 'Enter' && !e.target.closest?.('button')) sendGuess();
@@ -555,7 +653,10 @@ $('define-form').onsubmit = async (e) => {
 
 /* ---- buttons ---- */
 const DO = {
-  pick: (d) => { at = d.game; render(); scrollTo(0, 0); },
+  // Picking a game whose round is going joins it.
+  pick: (d) => { tab = 'daily'; at = d.game !== 'cubes' && starting() && s.round.game === d.game ? 'round' : d.game; render(); scrollTo(0, 0); },
+  daily: (d) => { tab = 'daily'; at = d.game; render(); scrollTo(0, 0); },
+  tab: (d) => { tab = d.v; render(); },
   key: (d) => typeGuess(five.typed + d.c),
   unkey: () => typeGuess(five.typed.slice(0, -1)),
   guess: sendGuess,
@@ -563,8 +664,8 @@ const DO = {
   rub: () => spell(typed.slice(0, -1)),
   shuffle: () => { shuffled.outer.sort(() => Math.random() - 0.5); honeycomb(); },
   enter: enterWord,
-  games: () => { asked = null; at = 'games'; render(); scrollTo(0, 0); },
-  start: () => { asked = null; send({ t: 'start' }); },
+  games: () => { asked = null; at = 'games'; tab = 'daily'; render(); scrollTo(0, 0); },
+  start: (d) => { asked = null; send({ t: 'start', game: d.game || 'cubes' }); },
   lobby: () => { asked = null; send({ t: 'lobby' }); },
   open: (d) => {
     me.name = $('name').value.trim();

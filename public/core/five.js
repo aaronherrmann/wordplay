@@ -31,12 +31,12 @@ export const solvedIn = (guesses, answer) => (guesses.at(-1) === answer ? guesse
 export const finished = (guesses, answer) => guesses.length >= TRIES || solvedIn(guesses, answer) > 0;
 export const fivePoints = (guesses, answer) => (solvedIn(guesses, answer) ? TRIES + 1 - guesses.length : 0);
 
-export const newFiveStats = () => ({ days: 0, wins: 0, solved: 0, points: 0, streak: 0, bestStreak: 0, fastest: 0, last: '' });
+export const newFiveStats = () => ({ days: 0, rounds: 0, wins: 0, solved: 0, points: 0, streak: 0, bestStreak: 0, fastest: 0, last: '' });
 export const FIVE_BADGES = [
-  { id: 'first', name: 'Cracked it', how: 'Solve a daily word', got: (s) => s.solved >= 1 },
+  { id: 'first', name: 'Cracked it', how: 'Solve a word', got: (s) => s.solved >= 1 },
   { id: 'two', name: 'Mind reader', how: 'Solve one in 2 guesses or fewer', got: (s) => s.fastest > 0 && s.fastest <= 2 },
   { id: 'week', name: 'Perfect week', how: 'Solve 7 days in a row', got: (s) => s.bestStreak >= 7 },
-  { id: 'thirty', name: 'Thirty solved', how: 'Solve 30 daily words', got: (s) => s.solved >= 30 },
+  { id: 'thirty', name: 'Thirty solved', how: 'Solve 30 words', got: (s) => s.solved >= 30 },
 ];
 export const fiveEarned = (stats) => FIVE_BADGES.filter((b) => b.got(stats)).map((b) => b.id);
 
@@ -48,6 +48,7 @@ export function addFive(stats = newFiveStats(), guesses, answer, day) {
   const n = solvedIn(guesses, answer);
   const streak = n ? (stats.last === dayBefore(day) ? stats.streak + 1 : 1) : 0;
   return {
+    ...stats,
     days: stats.days + 1,
     wins: stats.wins,
     solved: stats.solved + (n ? 1 : 0),
@@ -56,5 +57,18 @@ export function addFive(stats = newFiveStats(), guesses, answer, day) {
     bestStreak: Math.max(stats.bestStreak, streak),
     fastest: n && (!stats.fastest || n < stats.fastest) ? n : stats.fastest,
     last: n ? day : stats.last,
+  };
+}
+
+// A timed round counts toward the same totals, but leaves days and the daily streak alone.
+export function addFiveRound(stats = newFiveStats(), guesses, answer) {
+  if (!guesses.length) return stats;
+  const n = solvedIn(guesses, answer);
+  return {
+    ...stats,
+    rounds: (stats.rounds || 0) + 1,
+    solved: stats.solved + (n ? 1 : 0),
+    points: stats.points + fivePoints(guesses, answer),
+    fastest: n && (!stats.fastest || n < stats.fastest) ? n : stats.fastest,
   };
 }

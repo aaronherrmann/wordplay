@@ -47,6 +47,9 @@ label{display:block;margin-bottom:6px;font-weight:500}
 .guess .hit,.keyboard .hit{background:var(--good);border-color:var(--good);color:#fff}.guess .near,.keyboard .near{background:#8a4fd3;border-color:#8a4fd3;color:#fff}
 .guess .miss{background:var(--deep);border-color:var(--deep);color:#aab4dc}.keyboard .miss{background:var(--deep);color:#8f9ac6}
 .keyboard{display:grid;gap:6px}.keyboard>div{display:flex;gap:4px;justify-content:center}.keyboard button{flex:1;max-width:48px;min-height:50px;padding:0;border-radius:8px}.keyboard .wide{flex:1.7;max-width:80px;font-size:14px}
+.seg.tabs{background:var(--deep)}.seg.tabs button{background:transparent;color:#fff;min-height:40px;font-weight:500}.seg.tabs [aria-pressed=true]{background:var(--ivory);color:var(--ink);font-weight:700}
+.guesses.small .guess{grid-template-columns:repeat(5,34px);gap:4px}.guesses.small{justify-content:start;gap:4px}.guesses.small span{font-size:17px;border-radius:8px}.card .guesses span:empty{display:none}
+.chips .word b{color:#12703f}
 /* lobby */
 .people{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .people li{display:flex;align-items:center;gap:10px;min-height:44px}.people b{flex:1;font-size:18px}

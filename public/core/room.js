@@ -4,13 +4,15 @@ import { rollBoard, isPath, wordOn, solve } from './board.js';
 import { Dictionary, WordList, cleanWord, emptyChanges } from './words.js';
 import { addRound, addRecords, newStats, earned } from './stats.js';
 import { points, scoreRound } from './scoring.js';
-import { MIN, dayOf, makePuzzle, fits, honeyPoints, isPangram, scoreOf, addDay, newHoneyStats, honeyEarned } from './honeycomb.js';
-import { LENGTH, markGuess, pickAnswer, solvedIn, finished, fivePoints, addFive, fiveEarned } from './five.js';
+import { MIN, dayOf, makePuzzle, fits, honeyPoints, isPangram, scoreOf, addDay, newHoneyStats, honeyEarned, addHoneyRound } from './honeycomb.js';
+import { LENGTH, markGuess, pickAnswer, solvedIn, finished, fivePoints, addFive, fiveEarned, addFiveRound } from './five.js';
 
 const COUNTDOWN = 3500;
 const GRACE = 1200; // lets a word sent on the buzzer arrive
 const MAX_PLAYERS = 12;
 const MAX_WORDS = 500;
+const GAMES = ['cubes', 'honeycomb', 'five'];
+const gameOf = (round) => round?.game || 'cubes'; // rounds saved before there were other games
 
 export const SETTINGS = {
   size: [4, 5],
@@ -122,9 +124,11 @@ export class Room {
         return done(...this.honey(id, m));
       case 'five':
         return done(...this.guess(id, m));
+      case 'rword':
+        return done(...this.roundWord(id, m));
       case 'start':
         if (!between) return done();
-        this.start();
+        this.start(GAMES.includes(m.game) ? m.game : 'cubes');
         return done(true);
       case 'done':
         if (s.phase !== 'playing') return done();
@@ -269,9 +273,25 @@ export class Room {
     return say('ok', { pts: honeyPoints(w, h.letters), pangram: isPangram(w, h.letters) });
   }
 
-  start() {
+  // A live, timed round: everyone gets the same fresh cubes, letters or word.
+  start(game = 'cubes') {
     const s = this.state;
     if (s.phase === 'results') this.commit();
+    if (game !== 'cubes') {
+      const startsAt = this.now() + COUNTDOWN;
+      const round = { game, startsAt, endsAt: startsAt + s.settings.seconds * 1000, entries: {}, done: {} };
+      if (game === 'honeycomb') Object.assign(round, makePuzzle(this.common, this.random));
+      else {
+        // Never today's daily word, which would give it away.
+        const answer = pickAnswer(this.common, this.dictionary, [...s.five.used, s.five.answer], this.random);
+        s.five.used = [...s.five.used, answer].slice(-1000);
+        Object.assign(round, { answer, unknown: {}, solvedAt: {} });
+      }
+      s.rounds++;
+      s.phase = 'countdown';
+      s.round = round;
+      return;
+    }
     const { size, seconds, minLength, cancelShared } = s.settings;
     // Re-roll dull boards: want a fair number of everyday words.
     const want = size === 4 ? 45 : 90;
@@ -285,14 +305,47 @@ export class Room {
     s.rounds++;
     s.phase = 'countdown';
     s.round = {
-      board: best.board, startsAt, endsAt: startsAt + seconds * 1000,
+      game, board: best.board, startsAt, endsAt: startsAt + seconds * 1000,
       minLength, cancelShared, entries: {}, done: {}, missed: null, longest: null,
     };
+  }
+
+  roundWord(id, { round, word }) {
+    const s = this.state;
+    const r = s.round;
+    const w = cleanWord(word);
+    const say = (why, extra) => [why === 'ok', { t: 'rword', word: w, why, ...extra }];
+    if (s.phase !== 'playing' || round !== s.rounds || gameOf(r) === 'cubes') return say('closed');
+    const mine = r.entries[id] || [];
+    if (r.game === 'honeycomb') {
+      if (w.length < MIN) return say('short');
+      if (!fits(w, r.letters, r.center)) return say(w.includes(r.center) ? 'letters' : 'center');
+      if (mine.includes(w)) return say(this.dictionary.has(w) ? 'again' : 'no');
+      if (mine.length >= MAX_WORDS) return say('full');
+      r.entries[id] = [...mine, w]; // kept even if unknown, so it can be added afterwards
+      return this.dictionary.has(w) ? say('ok', { pts: honeyPoints(w, r.letters), pangram: isPangram(w, r.letters) }) : say('no');
+    }
+    if (finished(mine, r.answer)) return say('over');
+    if (w.length !== LENGTH) return say('short');
+    if (w !== r.answer && !this.dictionary.has(w)) {
+      const unknown = r.unknown[id] || [];
+      if (!unknown.includes(w) && unknown.length < 50) r.unknown[id] = [...unknown, w];
+      return say('no');
+    }
+    if (mine.includes(w)) return say('again');
+    r.entries[id] = [...mine, w];
+    if (w === r.answer) r.solvedAt[id] = this.now();
+    if (finished(r.entries[id], r.answer)) {
+      r.done[id] = true;
+      if (Object.keys(s.players).every((p) => !this.online.get(p) || r.done[p])) this.finish();
+    }
+    return say('ok');
   }
 
   finish() {
     const s = this.state;
     s.phase = 'results';
+    if (gameOf(s.round) !== 'cubes') return;
     const { board, minLength } = s.round;
     s.round.missed = byLength(solve(board, this.common, minLength).keys());
     s.round.longest = this.longestOnBoard();
@@ -318,7 +371,18 @@ export class Room {
   }
 
   scores() {
-    return scoreRound(this.state.round.entries, this.dictionary, this.state.round);
+    const r = this.state.round;
+    if (gameOf(r) === 'cubes') return scoreRound(r.entries, this.dictionary, r);
+    return Object.fromEntries(Object.entries(r.entries).filter(([, list]) => list.length).map(([id, list]) => {
+      if (r.game === 'five') {
+        return [id, { total: fivePoints(list, r.answer), tries: solvedIn(list, r.answer), at: r.solvedAt[id] || 0, words: list }];
+      }
+      const words = list.map((w) => {
+        const known = this.dictionary.has(w);
+        return { w, status: known ? 'ok' : 'no', pts: known ? honeyPoints(w, r.letters) : 0 };
+      }).sort((a, b) => b.pts - a.pts || (a.w < b.w ? -1 : 1));
+      return [id, { total: words.reduce((n, x) => n + x.pts, 0), words }];
+    }));
   }
 
   // Points and wins this round adds to the running tally, recomputed if the dictionary changes.
@@ -326,14 +390,30 @@ export class Room {
     const s = this.state;
     if (s.phase !== 'results') return {};
     const scores = this.scores();
-    const top = Math.max(0, ...Object.values(scores).map((x) => x.total));
+    const all = Object.values(scores);
+    const top = Math.max(0, ...all.map((x) => x.total));
+    // Level on guesses in Five Letters: whoever solved it first.
+    const first = Math.min(...all.filter((x) => x.total === top).map((x) => x.at || 0));
+    // In the newer games a win needs someone to beat.
+    const contest = gameOf(s.round) === 'cubes' || all.length > 1;
     return Object.fromEntries(Object.entries(scores).map(([id, x]) =>
-      [id, { points: x.total, wins: top > 0 && x.total === top ? 1 : 0 }]));
+      [id, { points: x.total, wins: contest && top > 0 && x.total === top && (x.at || 0) === first ? 1 : 0 }]));
   }
 
   commit() {
     if (this.state.phase !== 'results') return;
     const s = this.state;
+    const game = gameOf(s.round);
+    if (game !== 'cubes') {
+      for (const [id, g] of Object.entries(this.gains())) {
+        const p = s.players[id];
+        if (!p) continue;
+        const key = game === 'five' ? 'five' : 'honey';
+        p[key] = this.withRound(p[key], id);
+        p[key].wins += g.wins;
+      }
+      return;
+    }
     const scores = this.scores();
     s.records = addRecords(s.records, scores, s.players);
     for (const [id, g] of Object.entries(this.gains())) {
@@ -343,6 +423,14 @@ export class Room {
       p.points += g.points;
       p.wins += g.wins;
     }
+  }
+
+  // A Honeycomb or Five Letters player's stats with the current round added.
+  withRound(stats, id) {
+    const r = this.state.round;
+    const list = r.entries[id] || [];
+    if (r.game === 'five') return addFiveRound(stats, list, r.answer);
+    return addHoneyRound(stats, list.filter((w) => this.dictionary.has(w)), r.letters);
   }
 
   view(id) {
@@ -355,28 +443,36 @@ export class Room {
       settings: s.settings, changes: this.dictionary.changes, host: this.host,
     };
     // While results are showing, stats include that round, though it is not yet committed.
-    const scores = s.phase === 'results' ? this.scores() : null;
+    const game = gameOf(r);
+    const pending = s.phase === 'results' && game !== 'cubes' ? game : null;
+    const scores = s.phase === 'results' && game === 'cubes' ? this.scores() : null;
+    const cube = scores ? gains : {};
+    const plus = (stats, pid, which) => {
+      if (pending !== which || !r.entries[pid]?.length) return stats;
+      const out = this.withRound(stats, pid);
+      return { ...out, wins: out.wins + (gains[pid]?.wins || 0) };
+    };
     v.records = scores ? addRecords(s.records, scores, s.players) : s.records || addRecords(undefined, {}, {});
     v.players = Object.values(s.players).map((p) => {
-      const wins = p.wins + (gains[p.id]?.wins || 0);
+      const wins = p.wins + (cube[p.id]?.wins || 0);
       const before = p.stats || newStats();
-      const stats = scores ? addRound(before, scores[p.id], gains[p.id]?.wins > 0) : before;
+      const stats = scores ? addRound(before, scores[p.id], cube[p.id]?.wins > 0) : before;
       const badges = earned(stats, wins);
       const had = earned(before, p.wins);
-      const comb = addDay(p.honey, this.honeyWords(p.id), s.honey);
+      const comb = plus(addDay(p.honey, this.honeyWords(p.id), s.honey), p.id, 'honeycomb');
       const combBadges = honeyEarned(comb);
       // Today counts once it is solved or used up, so a half-done puzzle never breaks a streak.
       const tried = s.five.guesses[p.id] || [];
-      const five = addFive(p.five, finished(tried, s.five.answer) ? tried : [], s.five.answer, s.five.day);
+      const five = plus(addFive(p.five, finished(tried, s.five.answer) ? tried : [], s.five.answer, s.five.day), p.id, 'five');
       const fiveBadges = fiveEarned(five);
       return {
         id: p.id, name: p.name, online: !!this.online.get(p.id),
-        wins, points: p.points + (gains[p.id]?.points || 0),
+        wins, points: p.points + (cube[p.id]?.points || 0),
         stats, badges, fresh: scores ? badges.filter((b) => !had.includes(b)) : [],
         games: {
-          cubes: { wins, points: p.points + (gains[p.id]?.points || 0), rounds: stats.rounds, badges: badges.length },
-          honeycomb: { wins: comb.wins, points: comb.points, rounds: comb.days, badges: combBadges.length },
-          five: { wins: five.wins, points: five.points, rounds: five.days, badges: fiveBadges.length },
+          cubes: { wins, points: p.points + (cube[p.id]?.points || 0), rounds: stats.rounds, badges: badges.length },
+          honeycomb: { wins: comb.wins, points: comb.points, rounds: comb.days + (comb.rounds || 0), badges: combBadges.length },
+          five: { wins: five.wins, points: five.points, rounds: five.days + (five.rounds || 0), badges: fiveBadges.length },
         },
         honey: { stats: comb, badges: combBadges },
         five: { stats: five, badges: fiveBadges },
@@ -402,11 +498,40 @@ export class Room {
       table: Object.keys(f.guesses).filter((p) => s.players[p] && f.guesses[p].length)
         .map((p) => ({ id: p, tries: f.guesses[p].length, solved: !!solvedIn(f.guesses[p], f.answer), done: finished(f.guesses[p], f.answer) })),
     };
-    if (s.phase === 'countdown') v.round = { startsAt: r.startsAt, size: Math.sqrt(r.board.length) };
+    if (s.phase === 'countdown') v.round = { game, startsAt: r.startsAt };
+    if (game !== 'cubes' && (s.phase === 'playing' || s.phase === 'results')) {
+      v.round = { game, startsAt: r.startsAt, endsAt: r.endsAt, done: r.done };
+      const honey = game === 'honeycomb';
+      if (honey) Object.assign(v.round, { letters: r.letters, center: r.center, goal: r.goal });
+      if (s.phase === 'playing') {
+        const list = r.entries[id] || [];
+        if (honey) {
+          const known = (l = []) => l.filter((w) => this.dictionary.has(w));
+          v.round.mine = known(list).map((w) => ({ w, pts: honeyPoints(w, r.letters), pangram: isPangram(w, r.letters) }));
+          v.round.counts = Object.fromEntries(Object.keys(s.players).map((p) => [p, known(r.entries[p]).length]));
+        } else {
+          // The word itself stays on the server until the round ends.
+          v.round.rows = list.map((w) => ({ w, marks: markGuess(w, r.answer) }));
+          v.round.solved = solvedIn(list, r.answer);
+          v.round.counts = Object.fromEntries(Object.keys(s.players).map((p) => [p, (r.entries[p] || []).length]));
+        }
+      } else {
+        v.round.scores = this.scores();
+        if (honey) {
+          const said = new Set(Object.values(r.entries).flat());
+          v.round.missed = byLength(r.common.filter((w) => !said.has(w) && this.dictionary.has(w))).slice(0, 24);
+        } else {
+          v.round.answer = r.answer;
+          v.round.unknown = r.unknown;
+          for (const [pid, x] of Object.entries(v.round.scores)) x.rows = r.entries[pid].map((w) => ({ w, marks: markGuess(w, r.answer) }));
+        }
+      }
+      return v;
+    }
     if (s.phase === 'playing') {
       const known = (list = []) => list.filter((w) => this.dictionary.has(w));
       v.round = {
-        board: r.board, startsAt: r.startsAt, endsAt: r.endsAt, minLength: r.minLength,
+        game, board: r.board, startsAt: r.startsAt, endsAt: r.endsAt, minLength: r.minLength,
         mine: known(r.entries[id]).map((w) => ({ w, pts: points(w) })),
         counts: Object.fromEntries(Object.keys(s.players).map((p) => [p, known(r.entries[p]).length])),
         done: r.done,
@@ -415,7 +540,7 @@ export class Room {
     if (s.phase === 'results') {
       const said = new Set(Object.values(r.entries).flat());
       const missed = r.missed.filter((w) => !said.has(w) && this.dictionary.has(w));
-      v.round = { board: r.board, cancelShared: r.cancelShared, scores, missed: missed.slice(0, 24), missedCount: missed.length, longest: this.longest() };
+      v.round = { game, board: r.board, cancelShared: r.cancelShared, scores, missed: missed.slice(0, 24), missedCount: missed.length, longest: this.longest() };
     }
     return v;
   }

@@ -3,6 +3,7 @@ import { mountBoard } from './play.js';
 import { defines } from './core/words.js';
 import { ACHIEVEMENTS, BIG } from './core/stats.js';
 import { GAMES, standings } from './core/games.js';
+import { rankOf, HONEY_BADGES } from './core/honeycomb.js';
 
 const PREVIEW = document.documentElement.hasAttribute('data-preview'); // no server behind this copy
 const $ = (id) => document.getElementById(id);
@@ -26,6 +27,9 @@ let asked = null; // the word tapped in the results
 let game = null; // the mounted board
 let shown = '';
 let at = 'games'; // the game this phone is looking at, or 'games' for the picker
+let typed = ''; // the Honeycomb word being spelled
+let note = null; // the answer to the last Honeycomb word
+let shuffled = null; // {day, outer}: the order of the six outer letters on this phone
 let book = null; // dictionary changes while the dictionary screen is open, else null
 let bookCode = null; // whose dictionary that is: a group code, or null for practice
 let pending = new Map(); // words sent but not answered yet
@@ -68,6 +72,8 @@ function leave() {
   shown = '';
   skew = -Infinity;
   pending.clear();
+  typed = '';
+  note = shuffled = null;
   $('net').hidden = true;
 }
 
@@ -102,6 +108,11 @@ function receive(m) {
   if (m.t === 'dict-ok') {
     delete drafts[m.word];
     if (define.open && define.dataset.word === m.word) define.close();
+    if (at === 'honeycomb') send({ t: 'honey', day: s.honey.day, word: m.word });
+  }
+  if (m.t === 'honey') {
+    note = m;
+    if (at === 'honeycomb' && !book) honeycomb();
   }
   if (m.t === 'undefined-word') defineError();
 }
@@ -160,19 +171,21 @@ function render() {
     return dictLists();
   }
   book = null;
-  // A round starting pulls everyone in, wherever they were.
-  if (s.phase === 'playing' || s.phase === 'countdown') at = 'cubes';
-  if (s.phase === 'playing') return play();
+  // A round starting pulls everyone in, except someone in the middle of their daily puzzle.
+  const starting = s.phase === 'playing' || s.phase === 'countdown';
+  if (starting && at !== 'honeycomb') at = 'cubes';
+  if (s.phase === 'playing' && at === 'cubes') return play();
   game?.stop();
   game = null;
-  shown = at === 'games' ? 'games' : s.phase;
+  shown = at === 'cubes' ? s.phase : at;
   app.className = '';
   const focus = document.activeElement?.id;
-  if (s.phase === 'countdown') { app.innerHTML = '<div class="count" role="status">Get ready<b id="n"></b></div>'; tick(); } else if (at === 'games') picker();
+  if (at === 'honeycomb') honeycomb();
+  else if (s.phase === 'countdown') { app.innerHTML = '<div class="count" role="status">Get ready<b id="n"></b></div>'; tick(); } else if (at === 'games') picker();
   else if (s.phase === 'results') results();
   else lobby();
   if (focus) $(focus)?.focus();
-  if (s.phase === 'countdown') closeDialogs();
+  if (s.phase === 'countdown' && at === 'cubes') closeDialogs();
   closeStale();
 }
 
@@ -183,9 +196,9 @@ function picker() {
   const online = s.players.filter((p) => p.online).map((p) => (p.id === s.you ? 'you' : p.name));
   app.innerHTML = `
     <div class="row between"><h1>Pick a game</h1><button class="quiet" data-do="leave">Switch group</button></div>
-    <div class="games">${GAMES.map((g) => `<button id="game-${g.id}" data-do="pick" data-game="${g.id}" ${g.ready ? '' : 'disabled'}><b>${g.name}</b><small>${g.id === 'cubes' && s.phase === 'results' ? 'Last round’s results are up.' : g.blurb}</small></button>`).join('')}</div>
+    <div class="games">${GAMES.map((g) => `<button id="game-${g.id}" data-do="pick" data-game="${g.id}"><b>${g.name}</b><small>${g.id === 'cubes' && s.phase === 'results' ? 'Last round’s results are up.' : g.blurb}</small></button>`).join('')}</div>
     <section class="card"><h2>Leaderboard</h2><p class="note">All games, for this group. Ranked by wins, then badges.</p>
-      <table class="board-table"><thead><tr><th>Player</th><th>Wins</th><th>Badges</th><th>Rounds</th></tr></thead><tbody>${standings(s.players).map((p) => `<tr class="${p.id === s.you ? 'you' : ''}"><td>${esc(p.name)}</td><td>${p.wins}</td><td>${p.badges}</td><td>${p.rounds}</td></tr>`).join('')}</tbody></table></section>
+      <table class="board-table"><thead><tr><th>Player</th><th>Wins</th><th>Badges</th><th>Played</th></tr></thead><tbody>${standings(s.players).map((p) => `<tr class="${p.id === s.you ? 'you' : ''}"><td>${esc(p.name)}</td><td>${p.wins}</td><td>${p.badges}</td><td>${p.rounds}</td></tr>`).join('')}</tbody></table></section>
     <section class="card"><div class="row between"><div><h3>Group code</h3><div class="code">${esc(code)}</div></div><button id="share" data-do="share">Send link</button></div><div class="link">${esc(link)}</div>
       <p class="note">Here now: ${esc(online.join(', '))}</p>
       <button class="quiet" data-do="dict-open">Group dictionary</button></section>`;
@@ -292,6 +305,53 @@ function results() {
     ${statsCards()}
     <div class="stay"><button class="go" id="start" data-do="start">Next round</button><button data-do="lobby" class="go" style="background:var(--ivory)">Setup</button></div>`;
 }
+
+/* ---- Honeycomb ---- */
+const SAID = { again: 'Already found', short: 'Words need 4 letters', center: 'Use the middle letter', letters: 'Only these seven letters', no: 'Not in the dictionary', 'new-day': 'There’s a new puzzle today', full: 'That’s enough for one day' };
+function honeycomb() {
+  const h = s.honey;
+  const score = h.words.reduce((n, x) => n + x.pts, 0);
+  if (shuffled?.day !== h.day) { shuffled = { day: h.day, outer: [...h.letters.slice(1)] }; typed = ''; note = null; }
+  const cell = (c, mid) => `<button type="button" class="cell${mid ? ' mid' : ''}" data-do="letter" data-c="${c}">${c.toUpperCase()}</button>`;
+  const o = shuffled.outer;
+  const name = (id) => esc(s.players.find((p) => p.id === id)?.name || '');
+  const table = (rows) => `<table class="board-table"><tbody>${rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
+  const starting = s.phase === 'playing' || s.phase === 'countdown';
+  const last = h.last;
+  app.className = '';
+  app.innerHTML = `
+    <div class="row between"><h1>Honeycomb</h1><button class="quiet" data-do="games">All games</button></div>
+    ${starting ? '<button class="go" data-do="pick" data-game="cubes">A Word Cubes round is on. Join</button>' : ''}
+    <div><div class="row between"><b>${rankOf(score, h.goal)}</b><span>${plural(score, 'point')}</span></div><div class="time"><i style="transform:scaleX(${Math.min(1, score / h.goal)})"></i></div></div>
+    <div id="spelling" aria-live="polite">${esc(typed.toUpperCase())}</div>
+    <p class="said" role="status">${note && !typed ? `<b>${esc(note.word)}</b> ${note.why === 'ok' ? `${note.pangram ? 'uses all seven! ' : ''}+${note.pts}` : SAID[note.why]}` : ''}</p>
+    ${note?.why === 'no' && !typed ? `<button class="quiet" data-do="define" data-w="${esc(note.word)}" ${starting ? 'disabled' : ''}>Know what it means? Define it to add it</button>` : ''}
+    <div class="comb"><div>${cell(o[0])}${cell(o[1])}</div><div>${cell(o[2])}${cell(h.center, true)}${cell(o[3])}</div><div>${cell(o[4])}${cell(o[5])}</div></div>
+    <div class="row keys"><button data-do="rub">Delete</button><button data-do="shuffle">Shuffle</button><button data-do="enter">Enter</button></div>
+    <section class="card"><h2>Your words (${h.words.length})</h2><div class="chips">${[...h.words].sort((a, b) => (a.w < b.w ? -1 : 1)).map((x) => `<span class="word${x.pangram ? ' all' : ''}">${esc(x.w)}</span>`).join('') || 'None yet today. Every word uses the middle letter.'}</div></section>
+    <section class="card"><h2>Today</h2>${h.table.length ? table(h.table.map((r) => [name(r.id), `${r.score} <small>(${plural(r.words, 'word')})</small>`])) : '<p class="note">Nobody has scored yet.</p>'}</section>
+    ${last ? `<section class="card"><h2>Last puzzle</h2>${table(last.table.map((r) => [esc(r.name), r.score]))}${last.missed.length ? `<p class="note">Everyday words nobody found: ${esc(last.missed.join(', '))}</p>` : ''}</section>` : ''}
+    <section class="card"><h2>Honeycomb players</h2>${s.players.filter((p) => p.honey.stats.days).map((p) => `<div class="player"><h3>${esc(p.name)}</h3><p>${plural(p.honey.stats.days, 'day')}, ${plural(p.honey.stats.wins, 'win')}, ${p.honey.stats.points} points, best day ${p.honey.stats.best}</p><div class="badges">${p.honey.badges.map((id) => `<span>${esc(HONEY_BADGES.find((b) => b.id === id).name)}</span>`).join('')}</div></div>`).join('') || '<p class="note">Stats start with your first word.</p>'}</section>`;
+}
+function spell(next) {
+  typed = next.slice(0, 19);
+  note = null;
+  honeycomb();
+}
+function enterWord() {
+  if (!typed) return;
+  send({ t: 'honey', day: s.honey.day, word: typed });
+  typed = '';
+  honeycomb();
+}
+addEventListener('keydown', (e) => {
+  if (at !== 'honeycomb' || !s || book || define.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^[a-z]$/i.test(e.key)) spell(typed + e.key.toLowerCase());
+  else if (e.key === 'Backspace') spell(typed.slice(0, -1));
+  else if (e.key === 'Enter' && !e.target.closest?.('button')) enterWord();
+  else return;
+  e.preventDefault();
+});
 
 /* ---- stats ---- */
 const badge = (id) => ACHIEVEMENTS.find((a) => a.id === id);
@@ -433,6 +493,10 @@ $('define-form').onsubmit = async (e) => {
 /* ---- buttons ---- */
 const DO = {
   pick: (d) => { at = d.game; render(); scrollTo(0, 0); },
+  letter: (d) => spell(typed + d.c),
+  rub: () => spell(typed.slice(0, -1)),
+  shuffle: () => { shuffled.outer.sort(() => Math.random() - 0.5); honeycomb(); },
+  enter: enterWord,
   games: () => { asked = null; at = 'games'; render(); scrollTo(0, 0); },
   start: () => { asked = null; send({ t: 'start' }); },
   lobby: () => { asked = null; send({ t: 'lobby' }); },

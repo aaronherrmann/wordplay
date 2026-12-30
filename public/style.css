@@ -31,6 +31,14 @@ label{display:block;margin-bottom:6px;font-weight:500}
 .board-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.board-table th{font-size:13px;font-weight:500;color:#51577a;text-align:right;padding:0 0 6px}.board-table td{text-align:right;border-top:1px solid var(--edge);padding:9px 0;font-size:18px;font-weight:700}
 .board-table th:first-child,.board-table td:first-child{text-align:left;overflow-wrap:anywhere}.board-table .you td:first-child{text-decoration:underline;text-underline-offset:3px}
 .fine{font-size:13px;opacity:.85;text-align:center;margin-top:auto}
+/* Honeycomb */
+#spelling{min-height:44px;text-align:center;font-size:30px;font-weight:800;letter-spacing:.06em;overflow-wrap:anywhere}
+.said{min-height:23px;text-align:center}.said b{text-transform:uppercase}
+.comb{display:grid;justify-items:center}.comb>div{display:flex;gap:6px}.comb>div+div{margin-top:-4%}
+.cell{width:min(29vw,112px);aspect-ratio:1/1.12;padding:0;border-radius:0;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);font-size:34px;font-weight:800}
+.cell.mid{background:var(--sun)}
+.keys button{flex:1}
+.chips .word{padding:4px 10px;border-radius:10px;background:#fff;box-shadow:inset 0 0 0 1.5px var(--edge)}.chips .word.all{background:var(--sun);font-weight:800}
 /* lobby */
 .people{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .people li{display:flex;align-items:center;gap:10px;min-height:44px}.people b{flex:1;font-size:18px}

@@ -1,8 +1,8 @@
 // The games on the site, and the leaderboard across them.
 // A new game adds itself here and reports {wins, points, rounds, badges} for each player in view().
 export const GAMES = [
-  { id: 'cubes', name: 'Word Cubes', blurb: 'Everyone races on the same letter cubes.', ready: true },
-  { id: 'honeycomb', name: 'Honeycomb', blurb: 'Make words from seven letters. Coming soon.', ready: false },
+  { id: 'cubes', name: 'Word Cubes', blurb: 'Everyone races on the same letter cubes.' },
+  { id: 'honeycomb', name: 'Honeycomb', blurb: 'A new seven-letter puzzle every day.' },
 ];
 
 // Points are not comparable between games, so the overall order is wins, then badges.

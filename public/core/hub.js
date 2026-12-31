@@ -21,7 +21,7 @@ export class Hub {
     const { changed, reply } = this.room.handle(id, m);
     if (reply) conn.send(reply);
     if (changed) this.changed();
-    else if (m.t === 'word') this.onChange();
+    else if (m.t === 'word' || m.t === 'rword') this.onChange();
   }
 
   close(conn) {

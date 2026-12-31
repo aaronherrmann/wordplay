@@ -2,7 +2,8 @@
 // A new game adds itself here and reports {wins, points, rounds, badges} for each player in view().
 export const GAMES = [
   { id: 'cubes', name: 'Word Cubes', blurb: 'Everyone races on the same letter cubes.' },
-  { id: 'honeycomb', name: 'Honeycomb', blurb: 'A new seven-letter puzzle every day.' },
+  { id: 'five', name: 'Five Letters', blurb: 'Six tries. Daily word or timed race.' },
+  { id: 'honeycomb', name: 'Honeycomb', blurb: 'Seven letters. Daily puzzle or timed race.' },
 ];
 
 // Points are not comparable between games, so the overall order is wins, then badges.

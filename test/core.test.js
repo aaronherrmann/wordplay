@@ -1,4 +1,5 @@
 import { fits, isPangram } from '../public/core/honeycomb.js';
+import { markGuess } from '../public/core/five.js';
 import { standings } from '../public/core/games.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -199,6 +200,85 @@ test('the daily Honeycomb puzzle: words, scores, and closing the day', () => {
   assert.equal(v.honey.last.table[0].name, 'Ann');
   assert.deepEqual(v.players.map((p) => [p.games.honeycomb.wins, p.games.honeycomb.rounds]), [[1, 1], [0, 1]]);
   assert.equal(v.players[0].honey.stats.pangrams, 1);
+});
+
+test('marking a guess handles repeated letters', () => {
+  assert.deepEqual(markGuess('allee', 'apple'), ['hit', 'near', 'miss', 'miss', 'hit']);
+  assert.deepEqual(markGuess('eerie', 'these'), ['near', 'miss', 'miss', 'miss', 'hit']);
+});
+
+test('the daily word: shared, secret until you finish, scored when the day closes', () => {
+  let clock = Date.parse('2027-01-02T15:00:00Z');
+  const room = new Room({ full, common, now: () => clock });
+  const a = room.join({ token: 'aaaaaaaa', name: 'Ann' }).id;
+  const b = room.join({ token: 'bbbbbbbb', name: 'Ben' }).id;
+  room.connect(a); room.connect(b);
+  const { answer, day } = room.state.five;
+  assert.equal(answer.length, 5);
+  const wrong = ['about', 'other', 'which'].find((w) => w !== answer);
+  const say = (id, word, on = day) => room.handle(id, { t: 'five', day: on, word }).reply.why;
+  assert.equal(say(a, 'zzzzz'), 'no');
+  room.handle(a, { t: 'dict', word: 'zzzzz', allowed: true, definition: 'Loud snoring' });
+  assert.equal(say(a, 'zzzzz'), 'ok', 'the group dictionary counts');
+  assert.equal(say(a, answer), 'ok');
+  assert.equal(say(a, wrong), 'over');
+  assert.equal(say(b, wrong), 'ok');
+  let v = room.view(b);
+  assert.equal(v.five.answer, null);
+  assert.ok(!JSON.stringify(v.five).includes(`"${answer}"`));
+  assert.equal(room.view(a).five.answer, answer);
+  assert.deepEqual(v.players.map((p) => p.games.five.rounds), [1, 0]);
+
+  clock += 24 * 3600000;
+  assert.equal(say(b, answer), 'new-day');
+  v = room.view(a);
+  assert.equal(v.five.last.answer, answer);
+  assert.notEqual(room.state.five.answer, answer);
+  assert.deepEqual(v.players.map((p) => [p.games.five.wins, p.games.five.rounds, p.five.stats.solved]), [[1, 1, 1], [0, 1, 0]]);
+  assert.equal(say(a, room.state.five.answer, room.state.five.day), 'ok');
+  assert.equal(room.view(a).players[0].five.stats.streak, 2);
+});
+
+test('timed rounds of Honeycomb and Five Letters, started any time', () => {
+  let clock = Date.parse('2027-01-02T15:00:00Z');
+  const room = new Room({ full, common, now: () => clock });
+  const a = room.join({ token: 'aaaaaaaa', name: 'Ann' }).id;
+  const b = room.join({ token: 'bbbbbbbb', name: 'Ben' }).id;
+  room.connect(a); room.connect(b);
+  const begin = (game) => { room.handle(a, { t: 'start', game }); clock = room.deadline; room.tick(); return room.state.round; };
+  const say = (id, word) => room.handle(id, { t: 'rword', round: room.state.rounds, word }).reply.why;
+
+  let r = begin('five');
+  const answer = r.answer;
+  assert.notEqual(answer, room.state.five.answer, 'never the daily word');
+  const wrong = ['about', 'other', 'which'].find((w) => w !== answer);
+  assert.equal(say(a, 'zzzzz'), 'no');
+  assert.equal(say(a, answer), 'ok');
+  assert.equal(say(a, wrong), 'over');
+  assert.ok(!JSON.stringify(room.view(b).round).includes(`"${answer}"`), 'the word stays secret');
+  clock += 1000;
+  say(b, answer);
+  assert.equal(room.state.phase, 'results', 'ends once everyone has finished');
+  let v = room.view(a);
+  assert.equal(v.round.answer, answer);
+  assert.deepEqual(v.round.unknown[a], ['zzzzz']);
+  assert.deepEqual(v.players.map((p) => [p.games.five.wins, p.games.five.rounds, p.games.cubes.rounds]), [[1, 1, 0], [0, 1, 0]]);
+
+  r = begin('honeycomb');
+  const [x, y] = r.common;
+  assert.equal(say(a, x), 'ok');
+  assert.equal(say(a, y), 'ok');
+  assert.equal(say(b, x), 'ok');
+  room.handle(a, { t: 'done', on: true }); room.handle(b, { t: 'done', on: true });
+  v = room.view(a);
+  assert.ok(v.round.scores[a].total > v.round.scores[b].total);
+  assert.deepEqual(v.players.map((p) => [p.games.honeycomb.wins, p.games.honeycomb.rounds]), [[1, 1], [0, 1]]);
+
+  r = begin(); // back to the cubes, with nothing counted twice
+  v = room.view(a);
+  assert.deepEqual(v.players.map((p) => [p.games.five.wins, p.games.five.rounds, p.games.honeycomb.wins, p.games.honeycomb.rounds]), [[1, 1, 1, 1], [0, 1, 0, 1]]);
+  assert.equal(r.game, 'cubes');
+  assert.equal(v.players[0].five.stats.streak, 0, 'timed rounds leave the daily streak alone');
 });
 
 test('groups saved before stats existed start again from zero, once', () => {

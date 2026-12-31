@@ -9,7 +9,10 @@ This is a toy for friends and family. It is not sold, carries no ads and is not 
 ## Games
 
 - **Word Cubes:** everyone races on the same grid of letter cubes.
+- **Five Letters:** one five-letter word a day for each group, six guesses each. Guesses use the group dictionary.
 - **Honeycomb:** one seven-letter puzzle a day for each group, played at your own pace. A new one starts at midnight US Eastern time.
+
+Honeycomb and Five Letters also have timed rounds that anyone can start at any time, with fresh letters or a fresh word for everyone.
 
 A new game is listed in `public/core/games.js` and reports each player's wins, points, rounds and badges for the leaderboard.
 

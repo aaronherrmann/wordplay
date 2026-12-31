@@ -40,7 +40,7 @@ export function makePuzzle(common, random = Math.random) {
 export const RANKS = [[0, 'Warming up'], [0.1, 'Buzzing'], [0.3, 'Sweet'], [0.55, 'Golden'], [0.75, 'Honey master']];
 export const rankOf = (score, goal) => RANKS.filter(([at]) => score >= Math.ceil(at * goal)).at(-1)[1];
 
-export const newHoneyStats = () => ({ days: 0, wins: 0, words: 0, points: 0, best: 0, pangrams: 0, masters: 0 });
+export const newHoneyStats = () => ({ days: 0, rounds: 0, wins: 0, words: 0, points: 0, best: 0, pangrams: 0, masters: 0 });
 export const HONEY_BADGES = [
   { id: 'comb', name: 'Full comb', how: 'Use all seven letters in one word', got: (s) => s.pangrams >= 1 },
   { id: 'master', name: 'Honey master', how: 'Reach the top rank on a daily puzzle', got: (s) => s.masters >= 1 },
@@ -56,6 +56,7 @@ export function addDay(stats = newHoneyStats(), words, puzzle) {
   if (!words.length) return stats;
   const score = scoreOf(words, puzzle.letters);
   return {
+    ...stats,
     days: stats.days + 1,
     wins: stats.wins,
     words: stats.words + words.length,
@@ -63,5 +64,19 @@ export function addDay(stats = newHoneyStats(), words, puzzle) {
     best: Math.max(stats.best, score),
     pangrams: stats.pangrams + words.filter((w) => isPangram(w, puzzle.letters)).length,
     masters: stats.masters + (rankOf(score, puzzle.goal) === RANKS.at(-1)[1] ? 1 : 0),
+  };
+}
+
+// A timed round counts toward the same totals, but not toward days played or the daily top rank.
+export function addHoneyRound(stats = newHoneyStats(), words, letters) {
+  if (!words.length) return stats;
+  const score = scoreOf(words, letters);
+  return {
+    ...stats,
+    rounds: (stats.rounds || 0) + 1,
+    words: stats.words + words.length,
+    points: stats.points + score,
+    best: Math.max(stats.best, score),
+    pangrams: stats.pangrams + words.filter((w) => isPangram(w, letters)).length,
   };
 }

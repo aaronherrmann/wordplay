@@ -1,4 +1,5 @@
 import { fits, isPangram } from '../public/core/honeycomb.js';
+import { evaluate } from '../public/core/tiles.js';
 import { markGuess } from '../public/core/five.js';
 import { standings } from '../public/core/games.js';
 import test from 'node:test';
@@ -46,7 +47,7 @@ test('solver finds exactly the words that a brute-force check finds', () => {
   const found = solve(b, full);
   for (const [w, p] of found) { assert.ok(isPath(b, p)); assert.equal(wordOn(b, p), w); }
   const can = (w, at, used) => !w || b.some((t, i) => !used.includes(i) && w.startsWith(t) && isPath(b, at == null ? [i] : [at, i]) && can(w.slice(t.length), i, [...used, i]));
-  const brute = text.trim().split('\n').filter((w) => can(w, null, []));
+  const brute = text.trim().split('\n').filter((w) => w.length >= 3 && can(w, null, []));
   assert.deepEqual([...found.keys()].sort(), brute.sort());
   assert.ok(found.has('quit'));
 });
@@ -318,4 +319,68 @@ test('only the host changes settings or removes players, and can hand that on', 
   room.handle(b, { t: 'settings', settings: { seconds: 60 } });
   room.handle(b, { t: 'remove', id: c });
   assert.deepEqual([room.state.settings.seconds, room.state.players[c], room.view(a).host], [60, undefined, b]);
+});
+
+test('crosspatch: placing, scoring and the words it makes', () => {
+  const blank = '.'.repeat(169);
+  const at = (r, c) => r * 13 + c;
+  const put = (r, c, w, down) => [...w].map((l, i) => ({ at: at(r + (down ? i : 0), c + (down ? 0 : i)), l }));
+  assert.equal(evaluate(blank, put(0, 0, 'cat')).error, 'center');
+  assert.equal(evaluate(blank, put(6, 6, 'a')).error, 'short');
+  const first = evaluate(blank, put(6, 5, 'cat'));
+  assert.deepEqual([first.words.map((x) => x.w), first.pts], [['cat'], 3 + 1 + 1]);
+  const after = [...blank].map((c, i) => first.fresh.get(i) ?? c).join('');
+  assert.equal(evaluate(after, put(0, 0, 'at')).error, 'apart');
+  assert.equal(evaluate(after, [{ at: at(7, 5), l: 'a' }, { at: at(8, 6), l: 't' }]).error, 'line');
+  assert.equal(evaluate(after, [{ at: at(7, 6), l: 's' }, { at: at(9, 6), l: 't' }]).error, 'gap');
+  // One tile can make two words at once.
+  assert.deepEqual(evaluate(after, [{ at: at(7, 6), l: 't' }]).words.map((x) => x.w), ['at']);
+  assert.deepEqual(evaluate(after, put(7, 6, 'to')).words.map((x) => x.w).sort(), ['at', 'to', 'to']);
+  assert.equal(evaluate(blank, put(6, 3, 'zzzzzzz')).sweep, true);
+});
+
+test('crosspatch: turns, hidden racks, ending and stats', () => {
+  let n = 0;
+  const room = new Room({ full: { has: () => true }, common, now: () => ++n, random: () => 0.5 });
+  const [a, b, c] = ['Ann', 'Ben', 'Cat'].map((name) => room.join({ token: name + '-token-0', name }).id);
+  const send = (id, m) => room.handle(id, { t: 'tiles', ...m }).reply;
+  assert.equal(send(a, { do: 'new', with: [] }).why, 'seats');
+  const made = send(a, { do: 'new', with: [b] });
+  assert.equal(made.why, 'ok');
+  assert.equal(room.view(c).tiles.length, 0, 'only players in a game see it');
+  const g = room.state.tiles.games[0];
+  const [first, second] = g.players;
+  assert.equal(room.view(first).tiles[0].rack.length, 7);
+  assert.ok(!JSON.stringify(room.view(first)).includes(`"bag":"`), 'the bag stays on the server');
+  assert.equal(send(second, { do: 'swap', game: g.id, n: 0, letters: '' }).why, 'turn');
+  const word = [...g.racks[first].slice(0, 2)].map((l, i) => ({ at: 84 + i, l: l === '?' ? 'a' : l, blank: l === '?' }));
+  assert.equal(send(first, { do: 'play', game: g.id, n: 5, tiles: word }).why, 'stale');
+  assert.equal(send(first, { do: 'play', game: g.id, n: 0, tiles: word }).why, 'ok');
+  assert.equal(room.view(second).tiles[0].turn, second);
+  assert.equal(g.racks[first].length, 7);
+  assert.equal(send(second, { do: 'swap', game: g.id, n: g.n, letters: '' }).why, 'ok');
+  assert.equal(send(first, { do: 'swap', game: g.id, n: g.n, letters: g.racks[first][0] }).why, 'ok');
+  assert.equal(send(second, { do: 'resign', game: g.id, n: g.n }).why, 'ok');
+  // Resigning after only one word calls the game off.
+  assert.equal(room.state.tiles.games.length, 0);
+
+  send(a, { do: 'new', with: [b] });
+  const h = room.state.tiles.games[0];
+  h.plays = 2;
+  h.racks = { [a]: 'e', [b]: 'q' };
+  h.bag = '';
+  h.board = '.'.repeat(84) + 'a' + '.'.repeat(84);
+  h.turn = h.players.indexOf(a);
+  assert.equal(send(a, { do: 'play', game: h.id, n: h.n, tiles: [{ at: 85, l: 'e' }] }).why, 'ok');
+  assert.equal(h.over, true);
+  assert.deepEqual([h.winners, h.scores[b]], [[a], -10]);
+  const view = room.view(a);
+  assert.deepEqual([view.players[0].tiles.stats.games, view.players[0].tiles.stats.wins, view.players[0].games.tiles.wins], [1, 1, 1]);
+
+  // A removed player's games go with them, and a three-player game carries on.
+  send(a, { do: 'new', with: [b, c] });
+  send(a, { do: 'new', with: [b] });
+  room.leaveTiles(b);
+  assert.deepEqual(room.state.tiles.games.map((x) => [...x.players].sort()), [[a, c]]);
+  assert.ok([a, c].includes(room.view(a).tiles[0].turn));
 });

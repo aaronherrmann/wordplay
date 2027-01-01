@@ -2,7 +2,7 @@
 import { WordList, Dictionary, cleanWord, emptyChanges, mergeChanges } from './core/words.js';
 import { Room, newRoomState } from './core/room.js';
 import { Hub } from './core/hub.js';
-import { solve } from './core/board.js';
+import { makeBot } from './bots.js';
 
 export const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('wordplay.' + k)); } catch { return null; } },
@@ -132,28 +132,18 @@ export async function practice(hello, { onMessage }) {
   const room = new Room({ dictionary, common, state: saved?.v === 1 ? saved : newRoomState() });
   const hub = new Hub(room, { onChange: () => store.set('practice', room.state) });
   onLocalChange = () => hub.changed();
+  const computer = (id) => !!room.state.players[id]?.token.startsWith('computer-');
   const bots = [['Pip', 7000], ['Dot', 10000]].map(([name, pace]) => {
-    let round = 0, timers = [];
-    const conn = {
-      send(v) {
-        if (v.t !== 'state' || v.phase !== 'playing' || round === v.rounds) return;
-        round = v.rounds;
-        timers.forEach(clearTimeout);
-        const words = [...solve(v.round.board, common, v.round.minLength).entries()].filter(([w]) => w.length < 7);
-        timers = [];
-        for (let at = 2500 + Math.random() * pace; at < v.round.endsAt - v.now && words.length; at += pace * (0.4 + Math.random() * 1.2)) {
-          const [[, path]] = words.splice(Math.floor(Math.random() * words.length), 1);
-          timers.push(setTimeout(() => hub.message(conn, { t: 'word', n: 0, round, path }), at));
-        }
-      },
-    };
+    const conn = {};
+    conn.send = makeBot({ pace, common, dictionary, isComputer: computer, send: (m) => { if (!closed) hub.message(conn, m); } });
     return { conn, name };
   });
+  let closed = false;
   for (const b of bots) hub.message(b.conn, { t: 'hello', token: 'computer-' + b.name, name: b.name });
   const me = { send: (m) => queueMicrotask(() => onMessage(structuredClone(m))) };
   hub.message(me, { t: 'hello', ...hello() });
   // The bots joined first, but the person practising runs the settings.
   room.state.host = Object.values(room.state.players).find((p) => !p.token.startsWith('computer-'))?.id;
   hub.changed();
-  return { send: (m) => hub.message(me, m), close() { onLocalChange = () => {}; hub.close(me); clearTimeout(hub.timer); } };
+  return { send: (m) => hub.message(me, m), close() { closed = true; onLocalChange = () => {}; hub.close(me); clearTimeout(hub.timer); } };
 }

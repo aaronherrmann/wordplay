@@ -1,5 +1,6 @@
 import { fits, isPangram } from '../public/core/honeycomb.js';
 import { evaluate } from '../public/core/tiles.js';
+import { pickMove } from '../public/core/tilebot.js';
 import { markGuess } from '../public/core/five.js';
 import { standings } from '../public/core/games.js';
 import test from 'node:test';
@@ -383,4 +384,16 @@ test('crosspatch: turns, hidden racks, ending and stats', () => {
   room.leaveTiles(b);
   assert.deepEqual(room.state.tiles.games.map((x) => [...x.players].sort()), [[a, c]]);
   assert.ok([a, c].includes(room.view(a).tiles[0].turn));
+});
+
+test('crosspatch: the computer player finds legal moves', () => {
+  const words = ['at', 'cat', 'cats', 'act', 'ta'];
+  const isWord = (w) => words.includes(w);
+  const empty = '.'.repeat(169);
+  const opening = evaluate(empty, pickMove(empty, 'tacsqqq', words, isWord, () => 0));
+  assert.ok(opening.words.every((x) => isWord(x.w)));
+  const board = [...empty].map((c, i) => opening.fresh.get(i) ?? c).join('');
+  const next = evaluate(board, pickMove(board, 'atqqqqq', words, isWord, () => 0));
+  assert.ok(next.words.every((x) => isWord(x.w)));
+  assert.equal(pickMove(board, 'qqqqqqq', words, isWord, () => 0), null);
 });

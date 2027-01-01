@@ -64,8 +64,8 @@ function enter(roomCode) {
 }
 async function enterPractice() {
   leave();
-  at = 'cubes';
-  app.innerHTML = '<p class="count">Shuffling the cubes…</p>';
+  at = 'games';
+  app.innerHTML = '<p class="count">Setting up…</p>';
   try { conn = await practice(hello, { onMessage: receive }); } catch { error = 'The word list did not load. Check your connection and try again.'; home(); }
 }
 function leave() {
@@ -224,18 +224,19 @@ function picker() {
   const link = location.origin + location.pathname + '?room=' + code;
   const online = s.players.filter((p) => p.online).map((p) => (p.id === s.you ? 'you' : p.name));
   app.innerHTML = `
-    <div class="row between"><h1>Pick a game</h1><button class="quiet" data-do="leave">Switch group</button></div>
+    <div class="row between"><h1>${code ? 'Pick a game' : 'Practice'}</h1><button class="quiet" data-do="leave">${code ? 'Switch group' : 'Leave'}</button></div>
+    ${code ? '' : '<p class="note">You against two computer players, Pip and Dot. Nothing here counts for a group.</p>'}
     <div class="games">${GAMES.map((g) => `<button id="game-${g.id}" data-do="pick" data-game="${g.id}"><b>${g.name}</b><small>${g.id === 'tiles' && tileWaiting(s) ? `<b class="due">Your turn in ${plural(tileWaiting(s), 'game')}</b>` : g.id === 'cubes' && s.phase === 'results' && (s.round.game || 'cubes') === 'cubes' ? 'Last round’s results are up.' : g.blurb}</small></button>`).join('')}</div>
-    <section class="card"><h2>Leaderboard</h2><p class="note">All games, for this group. Ranked by wins, then badges.</p>
+    <section class="card"><h2>Leaderboard</h2><p class="note">All games, ${code ? 'for this group' : 'in practice on this phone'}. Ranked by wins, then badges.</p>
       <table class="board-table"><thead><tr><th>Player</th><th>Wins</th><th>Badges</th><th>Played</th></tr></thead><tbody>${standings(s.players).map((p) => `<tr class="${p.id === s.you ? 'you' : ''}"><td>${esc(p.name)}</td><td>${p.wins}</td><td>${p.badges}</td><td>${p.rounds}</td></tr>`).join('')}</tbody></table></section>
-    <section class="card"><div class="row between"><div><h3>Group code</h3><div class="code">${esc(code)}</div></div><button id="share" data-do="share">Send link</button></div><div class="link">${esc(link)}</div>
+    ${code ? `<section class="card"><div class="row between"><div><h3>Group code</h3><div class="code">${esc(code)}</div></div><button id="share" data-do="share">Send link</button></div><div class="link">${esc(link)}</div>
       <p class="note">Here now: ${esc(online.join(', '))}</p>
-      <button class="quiet" data-do="dict-open">Group dictionary</button></section>`;
+      <button class="quiet" data-do="dict-open">Group dictionary</button></section>` : '<section class="card"><button class="quiet" data-do="dict-open">Practice dictionary</button></section>'}`;
 }
 
 function lobby() {
   app.innerHTML = `
-    <div class="row between"><h1>${code ? 'Word Cubes' : 'Practice'}</h1><button class="quiet" data-do="${code ? 'games' : 'leave'}">${code ? 'All games' : 'Leave'}</button></div>
+    <div class="row between"><h1>Word Cubes</h1><button class="quiet" data-do="games">All games</button></div>
     <section class="card"><ul class="people">${s.players.map((p) => `<li class="${p.online ? '' : 'off'}"><i></i><b>${esc(p.name)}${p.id === s.you ? ' (you)' : ''}</b>${p.online ? `<span>${p.wins ? plural(p.wins, 'win') : ''}</span>` : ''}${p.id === s.host ? '<em>Host</em>' : ''}${s.you === s.host && p.id !== s.you && code && !p.online ? `<button class="quiet" data-do="remove" data-id="${esc(p.id)}">Remove</button>` : ''}${s.you === s.host && p.id !== s.you && code ? `<button class="quiet" data-do="host" data-id="${esc(p.id)}">Make host</button>` : ''}</li>`).join('')}</ul></section>
     <section class="card">${s.you === s.host ? '' : `<p class="note">Only ${esc(s.players.find((p) => p.id === s.host)?.name)}, the host, can change these.</p>`}<h3>Round length</h3>${seg('seconds', [[60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}
       <h3>Board</h3>${seg('size', [[4, '4 × 4'], [5, '5 × 5']])}
@@ -328,7 +329,7 @@ function results() {
     return list.length ? `<div class="unknown"><p><b>Not in the dictionary.</b> Know what it means? Define it to add it and score it.</p><div class="chips">${list.map((x) => chip(x, p.id)).join('')}</div></div>` : '';
   };
   app.innerHTML = `
-    <div class="row between"><h1>${esc(title)}</h1>${code ? '<button class="quiet" data-do="games">All games</button>' : ''}</div>
+    <div class="row between"><h1>${esc(title)}</h1><button class="quiet" data-do="games">All games</button></div>
     <div class="rank">${ranked.map((p) => `<div class="${top && p.total === top ? 'top' : ''}"><span>${esc(p.name)}</span><i style="width:${top ? (p.total / top) * 100 : 0}%">${p.total}</i></div>`).join('')}</div>
     <p class="note">Tap a word to remove it, or to read a definition someone wrote. Scores update for everyone.</p>
     ${newBadges()}

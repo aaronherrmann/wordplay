@@ -112,7 +112,7 @@ function board(app, g) {
     ${mine ? (ui.swapping ? `<div class="row keys"><button data-do="t-swap-off">Cancel</button><button class="go" data-do="t-swap" ${ui.swapping.size ? '' : 'disabled'}>Swap ${ui.swapping.size || ''}</button></div>`
       : `<button class="go" data-do="t-play" ${made && !made.error ? '' : 'disabled'}>Play</button>
         <div class="row keys"><button data-do="t-shuffle">Shuffle</button><button data-do="t-clear">Recall</button><button data-do="t-swap-on">Swap</button><button data-do="t-pass">Pass</button></div>`) : ''}
-    ${waiting ? '<button class="go" data-do="t-nudge">Send a reminder</button>' : ''}
+    ${waiting && ctx.code ? '<button class="go" data-do="t-nudge">Send a reminder</button>' : ''}
     ${g.over || g.out.includes(s.you) ? '' : `<button class="quiet" data-do="t-resign">Resign this game</button>`}
     ${g.log.length > 1 ? `<section class="card"><h3>Earlier turns</h3>${g.log.slice(0, -1).reverse().map((x) => `<p class="note">${esc(lastMove({ ...g, log: [x] }))}</p>`).join('')}</section>` : ''}`;
 }

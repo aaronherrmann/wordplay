@@ -21,9 +21,9 @@ const MAX_ROOMS = 200;
 // saveMs: how long to gather changes before writing. Cloud storage allows about one write a second per file.
 export function startServer({ port = 8080, dataDir = './data', now, random, saveMs = 300 } = {}) {
   fs.mkdirSync(dataDir, { recursive: true });
-  const read = (f) => new WordList(fs.readFileSync(path.join(ROOT, 'words', f), 'utf8'));
-  const full = read('full.txt');
-  const common = read('common.txt');
+  const read = (...at) => new WordList(fs.readFileSync(path.join(...at), 'utf8'));
+  const full = read(ROOT, '..', 'words', 'wow24.txt'); // outside public/, so it is not served
+  const common = read(ROOT, 'words', 'common.txt');
   const hubs = new Map();
   const fileFor = (code) => path.join(dataDir, code + '.json');
 

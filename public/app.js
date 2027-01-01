@@ -5,6 +5,7 @@ import { ACHIEVEMENTS, BIG } from './core/stats.js';
 import { GAMES, standings } from './core/games.js';
 import { rankOf, HONEY_BADGES } from './core/honeycomb.js';
 import { LENGTH, TRIES, FIVE_BADGES } from './core/five.js';
+import { tileScreen, tileReceive, tileReset, tileWaiting, TILE_DO, TILE_TAPS } from './quilt.js';
 
 const PREVIEW = document.documentElement.hasAttribute('data-preview'); // no server behind this copy
 const $ = (id) => document.getElementById(id);
@@ -79,6 +80,7 @@ function leave() {
   note = shuffled = null;
   five = { key: '', typed: '', note: null };
   tab = 'daily';
+  tileReset();
   $('net').hidden = true;
 }
 
@@ -115,6 +117,10 @@ function receive(m) {
     if (define.open && define.dataset.word === m.word) define.close();
     if (at === 'honeycomb') send({ t: 'honey', day: s.honey.day, word: m.word });
     if (at === 'five') send({ t: 'five', day: s.five.day, word: m.word });
+  }
+  if (m.t === 'tiles') {
+    tileReceive(m);
+    if (at === 'tiles' && !book) tiles();
   }
   if (m.t === 'honey') {
     note = m;
@@ -190,7 +196,7 @@ function render() {
   // A round starting pulls everyone in, except someone in the middle of a daily puzzle.
   const game = s.round?.game || 'cubes';
   const live = s.phase === 'playing' || s.phase === 'countdown';
-  const solo = (at === 'honeycomb' || at === 'five') && tab === 'daily';
+  const solo = at === 'tiles' || ((at === 'honeycomb' || at === 'five') && tab === 'daily');
   if (live && !solo) at = game === 'cubes' ? 'cubes' : 'round';
   if (at === 'round' && (s.phase === 'lobby' || game === 'cubes')) at = game === 'cubes' ? 'cubes' : 'games';
   if (s.phase === 'playing' && at === 'cubes') return play();
@@ -201,6 +207,7 @@ function render() {
   const focus = document.activeElement?.id;
   if (at === 'honeycomb') honeycomb();
   else if (at === 'five') fiveLetters();
+  else if (at === 'tiles') tiles();
   else if (at === 'games') picker();
   else if (s.phase === 'countdown') { app.innerHTML = '<div class="count" role="status">Get ready<b id="n"></b></div>'; tick(); }
   else if (at === 'round') roundResults();
@@ -218,7 +225,7 @@ function picker() {
   const online = s.players.filter((p) => p.online).map((p) => (p.id === s.you ? 'you' : p.name));
   app.innerHTML = `
     <div class="row between"><h1>Pick a game</h1><button class="quiet" data-do="leave">Switch group</button></div>
-    <div class="games">${GAMES.map((g) => `<button id="game-${g.id}" data-do="pick" data-game="${g.id}"><b>${g.name}</b><small>${g.id === 'cubes' && s.phase === 'results' && (s.round.game || 'cubes') === 'cubes' ? 'Last round’s results are up.' : g.blurb}</small></button>`).join('')}</div>
+    <div class="games">${GAMES.map((g) => `<button id="game-${g.id}" data-do="pick" data-game="${g.id}"><b>${g.name}</b><small>${g.id === 'tiles' && tileWaiting(s) ? `<b class="due">Your turn in ${plural(tileWaiting(s), 'game')}</b>` : g.id === 'cubes' && s.phase === 'results' && (s.round.game || 'cubes') === 'cubes' ? 'Last round’s results are up.' : g.blurb}</small></button>`).join('')}</div>
     <section class="card"><h2>Leaderboard</h2><p class="note">All games, for this group. Ranked by wins, then badges.</p>
       <table class="board-table"><thead><tr><th>Player</th><th>Wins</th><th>Badges</th><th>Played</th></tr></thead><tbody>${standings(s.players).map((p) => `<tr class="${p.id === s.you ? 'you' : ''}"><td>${esc(p.name)}</td><td>${p.wins}</td><td>${p.badges}</td><td>${p.rounds}</td></tr>`).join('')}</tbody></table></section>
     <section class="card"><div class="row between"><div><h3>Group code</h3><div class="code">${esc(code)}</div></div><button id="share" data-do="share">Send link</button></div><div class="link">${esc(link)}</div>
@@ -514,6 +521,14 @@ addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
+/* ---- Crosspatch ---- */
+function tiles() {
+  app.className = '';
+  const on = starting() ? GAMES.find((g) => g.id === (s.round.game || 'cubes')) : null;
+  const join = on ? `<button class="go" data-do="pick" data-game="${on.id}">A ${on.name} round is on. Join</button>` : '';
+  tileScreen(app, { s, send, code, join });
+}
+
 /* ---- stats ---- */
 const badge = (id) => ACHIEVEMENTS.find((a) => a.id === id);
 function statsCards() {
@@ -653,6 +668,8 @@ $('define-form').onsubmit = async (e) => {
 
 /* ---- buttons ---- */
 const DO = {
+  ...Object.fromEntries(Object.entries(TILE_DO).map(([k, f]) => [k, (d, b) => { f(d, b, { s, send, code }); if (at === 'tiles') tiles(); }])),
+  ...Object.fromEntries(Object.entries(TILE_TAPS).map(([k, f]) => [k, (d, b) => f(d, b, { s, send, code })])),
   // Picking a game whose round is going joins it.
   pick: (d) => { tab = 'daily'; at = d.game !== 'cubes' && starting() && s.round.game === d.game ? 'round' : d.game; render(); scrollTo(0, 0); },
   daily: (d) => { tab = 'daily'; at = d.game; render(); scrollTo(0, 0); },

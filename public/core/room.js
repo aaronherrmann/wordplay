@@ -5,12 +5,15 @@ import { Dictionary, WordList, cleanWord, emptyChanges } from './words.js';
 import { addRound, addRecords, newStats, earned } from './stats.js';
 import { points, scoreRound } from './scoring.js';
 import { MIN, dayOf, makePuzzle, fits, honeyPoints, isPangram, scoreOf, addDay, newHoneyStats, honeyEarned, addHoneyRound } from './honeycomb.js';
+import * as tiles from './tiles.js';
 import { LENGTH, markGuess, pickAnswer, solvedIn, finished, fivePoints, addFive, fiveEarned, addFiveRound } from './five.js';
 
 const COUNTDOWN = 3500;
 const GRACE = 1200; // lets a word sent on the buzzer arrive
 const MAX_PLAYERS = 12;
 const MAX_WORDS = 500;
+const MAX_TILE_GAMES = 12; // unfinished at once, per group
+const KEPT_TILE_GAMES = 8; // finished ones still viewable
 const GAMES = ['cubes', 'honeycomb', 'five'];
 const gameOf = (round) => round?.game || 'cubes'; // rounds saved before there were other games
 
@@ -118,6 +121,9 @@ export class Room {
     if (!s.players[id] || !m) return done();
     const between = s.phase === 'lobby' || s.phase === 'results';
     switch (m.t) {
+      // Turn-based, so it carries on whatever the live rounds are doing.
+      case 'tiles':
+        return done(...this.tiles(id, m));
       case 'word':
         return done(...this.word(id, m));
       case 'honey':
@@ -165,6 +171,7 @@ export class Room {
         if (s.round) delete s.round.entries[m.id];
         delete s.honey?.found[m.id];
         delete s.five?.guesses[m.id];
+        this.leaveTiles(m.id);
         return done(true);
       default:
         return done();
@@ -437,6 +444,93 @@ export class Room {
     return addHoneyRound(stats, list.filter((w) => this.dictionary.has(w)), r.letters);
   }
 
+  tiles(id, m) {
+    const s = this.state;
+    const t = (s.tiles ||= { games: [], next: 1 });
+    const say = (why, extra) => [why === 'ok', { t: 'tiles', why, game: m.game, ...extra }];
+    const now = this.now();
+    if (m.do === 'new') {
+      const seats = [...new Set([id, ...(Array.isArray(m.with) ? m.with : [])])].filter((p) => Object.hasOwn(s.players, p));
+      if (seats.length < 2 || seats.length > tiles.MAX_SEATS) return say('seats');
+      if (t.games.filter((g) => !g.over).length >= MAX_TILE_GAMES) return say('many');
+      const g = tiles.newGame(t.next++, seats, this.random, now);
+      t.games.push(g);
+      return say('ok', { game: g.id, made: true });
+    }
+    const g = t.games.find((x) => x.id === m.game);
+    if (!g || g.over || !g.players.includes(id)) return say('gone');
+    // A move made against an older board must not land on a newer one.
+    if (m.n !== g.n) return say('stale');
+    let out;
+    if (m.do === 'play') out = tiles.play(g, id, m.tiles, (w) => this.dictionary.has(w), now);
+    else if (m.do === 'swap') out = tiles.swap(g, id, m.letters, this.random, now);
+    else if (m.do === 'resign') out = tiles.resign(g, id, now);
+    else return say('bad');
+    if (out.error) return say(out.error, { unknown: out.unknown });
+    if (out.cancelled) {
+      t.games = t.games.filter((x) => x !== g);
+      return say('ok', { cancelled: true });
+    }
+    if (m.do === 'play') {
+      const p = s.players[id];
+      p.tiles ||= tiles.newTileStats();
+      p.tiles.best = Math.max(p.tiles.best, out.pts);
+      p.tiles.sweeps += out.sweep ? 1 : 0;
+    }
+    if (g.over) this.endTiles(g);
+    return say('ok', { pts: out.pts, words: out.words, sweep: out.sweep });
+  }
+
+  endTiles(g) {
+    const s = this.state;
+    for (const id of g.players) {
+      const p = s.players[id];
+      if (!p) continue;
+      p.tiles ||= tiles.newTileStats();
+      p.tiles.games++;
+      p.tiles.points += Math.max(0, g.scores[id]);
+      p.tiles.wins += g.winners.includes(id) ? 1 : 0;
+    }
+    const over = s.tiles.games.filter((x) => x.over).sort((a, b) => b.updated - a.updated).slice(0, KEPT_TILE_GAMES);
+    s.tiles.games = s.tiles.games.filter((x) => !x.over || over.includes(x));
+  }
+
+  // Player ids are reused, so a removed player's games cannot keep theirs.
+  leaveTiles(id) {
+    const t = this.state.tiles;
+    if (!t) return;
+    for (const g of [...t.games]) {
+      if (!g.players.includes(id)) continue;
+      const turn = tiles.turnOf(g);
+      const rest = g.players.filter((p) => p !== id);
+      if (g.over || rest.filter((p) => !g.out.includes(p)).length < 2) {
+        t.games = t.games.filter((x) => x !== g);
+        continue;
+      }
+      if (turn === id) {
+        let i = g.turn;
+        do i = (i + 1) % g.players.length; while (g.players[i] === id || g.out.includes(g.players[i]));
+        g.turn = rest.indexOf(g.players[i]);
+      } else g.turn = rest.indexOf(turn);
+      g.bag += g.racks[id];
+      delete g.racks[id];
+      delete g.scores[id];
+      g.players = rest;
+      g.out = g.out.filter((p) => p !== id);
+      g.log = g.log.filter((x) => x.by !== id);
+      g.n++;
+    }
+  }
+
+  // Each player sees their own games, and only their own tiles.
+  tileView(id) {
+    return (this.state.tiles?.games || []).filter((g) => g.players.includes(id)).map((g) => ({
+      id: g.id, n: g.n, players: g.players, out: g.out, turn: tiles.turnOf(g), board: g.board,
+      rack: g.racks[id], held: Object.fromEntries(g.players.map((p) => [p, g.racks[p].length])),
+      scores: g.scores, bag: g.bag.length, log: g.log, over: g.over, winners: g.winners, updated: g.updated,
+    })).sort((a, b) => b.updated - a.updated);
+  }
+
   view(id) {
     this.daily();
     const s = this.state;
@@ -469,6 +563,8 @@ export class Room {
       const tried = s.five.guesses[p.id] || [];
       const five = plus(addFive(p.five, finished(tried, s.five.answer) ? tried : [], s.five.answer, s.five.day), p.id, 'five');
       const fiveBadges = fiveEarned(five);
+      const quilt = p.tiles || tiles.newTileStats();
+      const quiltBadges = tiles.tileEarned(quilt);
       return {
         id: p.id, name: p.name, online: !!this.online.get(p.id),
         wins, points: p.points + (cube[p.id]?.points || 0),
@@ -477,11 +573,14 @@ export class Room {
           cubes: { wins, points: p.points + (cube[p.id]?.points || 0), rounds: stats.rounds, badges: badges.length },
           honeycomb: { wins: comb.wins, points: comb.points, rounds: comb.days + (comb.rounds || 0), badges: combBadges.length },
           five: { wins: five.wins, points: five.points, rounds: five.days + (five.rounds || 0), badges: fiveBadges.length },
+          tiles: { wins: quilt.wins, points: quilt.points, rounds: quilt.games, badges: quiltBadges.length },
         },
+        tiles: { stats: quilt, badges: quiltBadges },
         honey: { stats: comb, badges: combBadges },
         five: { stats: five, badges: fiveBadges },
       };
     });
+    v.tiles = this.tileView(id);
     const h = s.honey;
     v.honey = {
       day: h.day, letters: h.letters, center: h.center, goal: h.goal, last: h.last,

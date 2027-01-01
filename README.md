@@ -62,8 +62,12 @@ Use the https address at home too, so that everybody has one link.
 
 Run `npm install`, then `npm test` or `npm start` to work on it (Node 22 or later).
 
+## Crosspatch
+
+A turn-based crossing-word game on its own 13 by 13 board, with its own bonus squares and tile values. Rules are in `public/core/tiles.js` and the screens in `public/quilt.js`. Games are saved with the group, and each player is only sent their own tiles. There are no notifications yet; "Send a reminder" shares a link.
+
 ## Word lists
 
-Group games are judged by `words/wow24.txt`: [WOW24](https://wordgameplayers.org/wgpo-official-words/), the WGPO Official Words, built from the North American tournament list (NWL2023). Only words of 3 or more letters are kept. The publisher's file states no license, so it is used here for private, non-commercial play and is not served to browsers.
+Group games are judged by `words/wow24.txt`: [WOW24](https://wordgameplayers.org/wgpo-official-words/), the WGPO Official Words, built from the North American tournament list (NWL2023). Words of 2 or more letters are kept; only Crosspatch uses the two-letter ones. The publisher's file states no license, so it is used here for private, non-commercial play and is not served to browsers.
 
 Practice against the computer runs in the browser and uses `public/words/full.txt`, the public-domain ENABLE list. `common.txt` holds everyday words, used for puzzles, answers, the "nobody found" list and the computer players: ENABLE words that are also in SCOWL's common tiers and in WOW24, with rude words taken out. See `SCOWL-notice.txt`.

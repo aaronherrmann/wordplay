@@ -4,6 +4,7 @@ export const GAMES = [
   { id: 'cubes', name: 'Word Cubes', blurb: 'Everyone races on the same letter cubes.' },
   { id: 'five', name: 'Five Letters', blurb: 'Six tries. Daily word or timed race.' },
   { id: 'honeycomb', name: 'Honeycomb', blurb: 'Seven letters. Daily puzzle or timed race.' },
+  { id: 'tiles', name: 'Crosspatch', blurb: 'Crossing words on a shared board. Take turns over days.' },
 ];
 
 // Points are not comparable between games, so the overall order is wins, then badges.

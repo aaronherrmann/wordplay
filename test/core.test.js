@@ -10,7 +10,7 @@ import { points, scoreRound } from '../public/core/scoring.js';
 import { Room, newRoomState } from '../public/core/room.js';
 
 const load = (f) => fs.readFileSync(new URL('../public/words/' + f, import.meta.url), 'utf8');
-const text = load('full.txt');
+const text = load('../../words/wow24.txt');
 const full = new WordList(text);
 const common = new WordList(load('common.txt'));
 
@@ -54,15 +54,15 @@ test('solver finds exactly the words that a brute-force check finds', () => {
 test('scoring', () => {
   assert.deepEqual(['at', 'cat', 'cats', 'coats', 'coated', 'coating', 'coasting', 'abcdefghij'].map(points), [0, 1, 1, 2, 3, 5, 11, 11]);
   const d = new Dictionary(full, { added: [], removed: [] });
-  const e = { a: ['cat', 'coats', 'zoomer'], b: ['cat'] };
+  const e = { a: ['cat', 'coats', 'zorbly'], b: ['cat'] };
   assert.equal(scoreRound(e, d, { cancelShared: true }).a.total, 2);
   assert.equal(scoreRound(e, d, { cancelShared: false }).b.total, 1);
-  assert.equal(d.set('zoomer', true, 'A person born around 2000', 'Ann'), true); d.set('coats', false);
+  assert.equal(d.set('zorbly', true, 'A person born around 2000', 'Ann'), true); d.set('coats', false);
   assert.equal(scoreRound(e, d, { cancelShared: true }).a.total, 3);
-  d.set('zoomer', false); assert.equal(d.set('coats', true), true, 'putting a word back needs no definition');
+  d.set('zorbly', false); assert.equal(d.set('coats', true), true, 'putting a word back needs no definition');
   assert.deepEqual(d.changes, { added: [], removed: [], definitions: {} });
-  d.set('zoomer', true, 'First meaning', 'Ann'); d.set('zoomer', true, 'Second meaning', 'Ben');
-  assert.equal(d.changes.definitions.zoomer.text, 'Second meaning');
+  d.set('zorbly', true, 'First meaning', 'Ann'); d.set('zorbly', true, 'Second meaning', 'Ben');
+  assert.equal(d.changes.definitions.zorbly.text, 'Second meaning');
 });
 
 test('a full round, with a dictionary change that re-scores it', () => {

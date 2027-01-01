@@ -4,6 +4,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { WordList, cleanWord } from '../public/core/words.js';
 import { Room, newRoomState } from '../public/core/room.js';
 import { Hub } from '../public/core/hub.js';
+import FULL from '../words/wow24.txt'; // bundled with the server, not served to browsers
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // no vowels, so codes never spell anything
 const CODE = /^[A-Z]{8}$/;
@@ -13,11 +14,10 @@ const json = (status, body) => Response.json(body, { status, headers: { 'cache-c
 
 // Read once and shared by every group running alongside.
 let lists = null;
-const words = (env) => (lists ||= Promise.all(['full', 'common'].map(async (name) => {
-  const r = await env.ASSETS.fetch(`https://assets.local/words/${name}.txt`);
-  if (!r.ok) throw new Error('word list missing: ' + name);
-  return new WordList(await r.text());
-})).catch((e) => { lists = null; throw e; }));
+const words = (env) => (lists ||= env.ASSETS.fetch('https://assets.local/words/common.txt').then(async (r) => {
+  if (!r.ok) throw new Error('word list missing: common');
+  return [new WordList(FULL), new WordList(await r.text())];
+}).catch((e) => { lists = null; throw e; }));
 
 export class Group extends DurableObject {
   hub = null;

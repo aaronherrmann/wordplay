@@ -56,7 +56,7 @@ test('groups, a round, a restart and the dictionary on Cloudflare', { timeout: 9
     const create = async () => (await (await fetch(base + '/api/rooms', { method: 'POST' })).json()).code;
     const dict = (code, body, type = 'application/json') => fetch(`${base}/api/groups/${code}/dictionary`, body && { method: 'POST', headers: { 'content-type': type }, body: JSON.stringify(body) });
     for (const f of ['/', '/app.js', '/core/room.js', '/words/full.txt']) assert.equal((await fetch(base + f)).status, 200, f);
-    for (const f of ['/worker/index.js', '/server.js', '/package.json', '/api/groups']) assert.equal((await fetch(base + f)).status, 404, f);
+    for (const f of ['/worker/index.js', '/server.js', '/package.json', '/api/groups', '/words/wow24.txt']) assert.equal((await fetch(base + f)).status, 404, f);
 
     const family = await create();
     const friends = await create();

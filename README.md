@@ -64,4 +64,6 @@ Run `npm install`, then `npm test` or `npm start` to work on it (Node 22 or late
 
 ## Word lists
 
-`full.txt` decides what counts: the public-domain ENABLE list, words of 3 to 17 letters. `common.txt` holds everyday words, used for the "nobody found" list and the computer players: ENABLE words that are also in SCOWL's common tiers, with rude words taken out. See `SCOWL-notice.txt`.
+Group games are judged by `words/wow24.txt`: [WOW24](https://wordgameplayers.org/wgpo-official-words/), the WGPO Official Words, built from the North American tournament list (NWL2023). Only words of 3 or more letters are kept. The publisher's file states no license, so it is used here for private, non-commercial play and is not served to browsers.
+
+Practice against the computer runs in the browser and uses `public/words/full.txt`, the public-domain ENABLE list. `common.txt` holds everyday words, used for puzzles, answers, the "nobody found" list and the computer players: ENABLE words that are also in SCOWL's common tiers and in WOW24, with rude words taken out. See `SCOWL-notice.txt`.

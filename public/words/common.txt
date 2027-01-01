@@ -1255,8 +1255,6 @@ anecdotes
 anemia
 anemic
 anesthesia
-anesthesiologist
-anesthesiologists
 anesthetic
 anesthetics
 anesthetist
@@ -1377,7 +1375,6 @@ antagonism
 antagonisms
 antagonist
 antagonistic
-antagonistically
 antagonists
 antagonize
 antagonized
@@ -2253,7 +2250,6 @@ authors
 authorship
 autistic
 auto
-autobiographical
 autobiographies
 autobiography
 autocracies
@@ -3112,8 +3108,6 @@ bellowing
 bellows
 bells
 belly
-bellybutton
-bellybuttons
 bellying
 belong
 belonged
@@ -5778,8 +5772,6 @@ char
 character
 characteristic
 characteristics
-characterization
-characterizations
 characterize
 characterized
 characterizes
@@ -6230,7 +6222,6 @@ cinders
 cinema
 cinemas
 cinematographer
-cinematographers
 cinnamon
 cipher
 ciphered
@@ -7119,9 +7110,6 @@ comparing
 comparison
 comparisons
 compartment
-compartmentalize
-compartmentalized
-compartmentalizes
 compartments
 compass
 compassed
@@ -7635,7 +7623,6 @@ consequential
 consequently
 conservation
 conservationist
-conservationists
 conservatism
 conservative
 conservatively
@@ -7725,7 +7712,6 @@ constitutes
 constituting
 constitution
 constitutional
-constitutionally
 constitutionals
 constitutions
 constrain
@@ -8290,13 +8276,10 @@ counteracting
 counteracts
 counterattack
 counterattacked
-counterattacking
 counterattacks
 counterbalance
 counterbalanced
 counterbalances
-counterbalancing
-counterclockwise
 countered
 counterexample
 counterfeit
@@ -8308,7 +8291,6 @@ counterfeits
 countering
 counterpart
 counterparts
-counterproductive
 counters
 countersign
 countersigned
@@ -9420,7 +9402,6 @@ decencies
 decency
 decent
 decently
-decentralization
 decentralize
 decentralized
 decentralizes
@@ -10671,7 +10652,6 @@ discontented
 discontenting
 discontents
 discontinuation
-discontinuations
 discontinue
 discontinued
 discontinues
@@ -10757,7 +10737,6 @@ disenchants
 disenfranchise
 disenfranchised
 disenfranchises
-disenfranchising
 disengage
 disengaged
 disengages
@@ -10986,7 +10965,6 @@ dispossess
 dispossessed
 dispossesses
 dispossessing
-disproportionate
 disprove
 disproved
 disproves
@@ -10995,8 +10973,6 @@ dispute
 disputed
 disputes
 disputing
-disqualification
-disqualifications
 disqualified
 disqualifies
 disqualify
@@ -12810,7 +12786,6 @@ enthusiasm
 enthusiasms
 enthusiast
 enthusiastic
-enthusiastically
 enthusiasts
 enthusing
 entice
@@ -12896,8 +12871,6 @@ envious
 enviously
 environment
 environmental
-environmentalist
-environmentalists
 environmentally
 environments
 environs
@@ -13355,7 +13328,6 @@ excommunicated
 excommunicates
 excommunicating
 excommunication
-excommunications
 excrement
 excrete
 excreted
@@ -13700,8 +13672,6 @@ extrapolating
 extrapolation
 extrapolations
 extras
-extraterrestrial
-extraterrestrials
 extravagance
 extravagances
 extravagant
@@ -17546,7 +17516,6 @@ hardens
 harder
 hardest
 hardheaded
-hardhearted
 hardier
 hardiest
 hardly
@@ -18085,7 +18054,6 @@ hijacked
 hijacker
 hijackers
 hijacking
-hijackings
 hijacks
 hike
 hiked
@@ -18483,7 +18451,6 @@ hospitable
 hospital
 hospitality
 hospitalization
-hospitalizations
 hospitalize
 hospitalized
 hospitalizes
@@ -18793,7 +18760,6 @@ hypertension
 hyperventilate
 hyperventilated
 hyperventilates
-hyperventilating
 hypes
 hyphen
 hyphenate
@@ -19431,7 +19397,6 @@ income
 incomes
 incoming
 incomparable
-incompatibilities
 incompatibility
 incompatible
 incompatibles
@@ -19442,7 +19407,6 @@ incompetently
 incompetents
 incomplete
 incompletely
-incomprehensible
 inconceivable
 inconclusive
 inconclusively
@@ -19486,7 +19450,6 @@ incredulity
 incredulous
 increment
 incremental
-incremented
 increments
 incriminate
 incriminated
@@ -19590,14 +19553,12 @@ indiscreet
 indiscretion
 indiscretions
 indiscriminate
-indiscriminately
 indispensable
 indispensables
 indisposed
 indisputable
 indistinct
 indistinctly
-indistinguishable
 individual
 individualism
 individualist
@@ -19639,7 +19600,6 @@ indulging
 industrial
 industrialist
 industrialists
-industrialization
 industrialize
 industrialized
 industrializes
@@ -20131,9 +20091,6 @@ institutes
 instituting
 institution
 institutional
-institutionalize
-institutionalized
-institutionalizes
 institutions
 instruct
 instructed
@@ -20271,7 +20228,6 @@ interconnect
 interconnected
 interconnecting
 interconnects
-intercontinental
 interdependence
 interdependent
 interest
@@ -20644,7 +20600,6 @@ irreproachable
 irresistible
 irresistibly
 irrespective
-irresponsibility
 irresponsible
 irresponsibly
 irretrievable
@@ -23926,9 +23881,6 @@ misapprehension
 misappropriate
 misappropriated
 misappropriates
-misappropriating
-misappropriation
-misappropriations
 misbehave
 misbehaved
 misbehaves
@@ -23997,7 +23949,6 @@ misinformed
 misinforming
 misinforms
 misinterpret
-misinterpretation
 misinterpreted
 misinterpreting
 misinterprets
@@ -24041,8 +23992,6 @@ mispronounce
 mispronounced
 mispronounces
 mispronouncing
-mispronunciation
-mispronunciations
 misquote
 misquoted
 misquotes
@@ -24051,7 +24000,6 @@ misread
 misreading
 misreads
 misrepresent
-misrepresentation
 misrepresented
 misrepresenting
 misrepresents
@@ -24111,8 +24059,6 @@ misty
 mistype
 mistyping
 misunderstand
-misunderstanding
-misunderstandings
 misunderstands
 misunderstood
 misuse
@@ -24653,8 +24599,6 @@ mulls
 multicultural
 multilateral
 multimedia
-multimillionaire
-multimillionaires
 multinational
 multinationals
 multiple
@@ -24923,7 +24867,6 @@ nationalists
 nationalities
 nationality
 nationalization
-nationalizations
 nationalize
 nationalized
 nationalizes
@@ -25327,7 +25270,6 @@ noncommittally
 nonconformist
 nonconformists
 nondairy
-nondenominational
 nondescript
 none
 nonentities
@@ -25347,7 +25289,6 @@ nonplussed
 nonplussing
 nonprofit
 nonprofits
-nonproliferation
 nonrefundable
 nonrenewable
 nonresident
@@ -25935,7 +25876,6 @@ operatives
 operator
 operators
 ophthalmologist
-ophthalmologists
 ophthalmology
 opinion
 opinionated
@@ -26382,8 +26322,6 @@ overcoming
 overcompensate
 overcompensated
 overcompensates
-overcompensating
-overcompensation
 overcrowd
 overcrowded
 overcrowding
@@ -27632,7 +27570,6 @@ personalizing
 personally
 personals
 personification
-personifications
 personified
 personifies
 personify
@@ -29875,7 +29812,6 @@ psychosis
 psychosomatic
 psychotherapies
 psychotherapist
-psychotherapists
 psychotherapy
 psychotic
 psychotics
@@ -30658,7 +30594,6 @@ rationale
 rationales
 rationality
 rationalization
-rationalizations
 rationalize
 rationalized
 rationalizes
@@ -32072,7 +32007,6 @@ responding
 responds
 response
 responses
-responsibilities
 responsibility
 responsible
 responsibly
@@ -36317,7 +36251,6 @@ sportiest
 sporting
 sports
 sportscast
-sportscasting
 sportscasts
 sportsman
 sportsmanship
@@ -37102,7 +37035,6 @@ straightens
 straighter
 straightest
 straightforward
-straightforwardly
 straights
 strain
 strained
@@ -39704,7 +39636,6 @@ transcendence
 transcendental
 transcending
 transcends
-transcontinental
 transcribe
 transcribed
 transcribes
@@ -40512,7 +40443,6 @@ uncertainties
 uncertainty
 unchallenged
 unchanged
-uncharacteristic
 uncharitable
 uncharted
 unchecked
@@ -40541,7 +40471,6 @@ unconscionable
 unconscious
 unconsciously
 unconsciousness
-unconstitutional
 uncontrollable
 uncontrollably
 uncontrolled
@@ -40982,7 +40911,6 @@ unreliability
 unreliable
 unremarkable
 unrepeatable
-unrepresentative
 unreserved
 unreservedly
 unresolved
@@ -42402,7 +42330,6 @@ wharf
 wharves
 what
 whatchamacallit
-whatchamacallits
 whatever
 whats
 whatsoever

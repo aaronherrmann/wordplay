@@ -139,7 +139,11 @@ test('stats, achievements and the longest words on the board', () => {
   assert.deepEqual(ben.fresh, []);
   assert.deepEqual(v.records.longest, { w: 'master', name: 'Ann' });
   const top = v.round.longest;
-  assert.ok(top.length && top.every((x, i) => !i || x.w.length <= top[i - 1].w.length));
+  const usual = (x) => x.everyday || x.by.length;
+  const main = top.filter(usual);
+  assert.ok(main.length && main.every((x, i) => !i || x.w.length <= main[i - 1].w.length));
+  assert.ok(top.length <= 5 && top.filter((x) => !usual(x)).length <= 1, 'at most one unusual word nobody found');
+  assert.ok(top.every((x, i) => usual(x) || (i === top.length - 1 && x.w.length > main[0].w.length)), 'and it comes last');
   assert.deepEqual(top.find((x) => x.w === 'master').by, [a]);
   assert.ok(top.some((x) => x.w !== 'master' && !x.by.length), 'words nobody found are listed too');
 
@@ -151,7 +155,7 @@ test('stats, achievements and the longest words on the board', () => {
   room.handle(a, { t: 'dict', word: 'master', allowed: true });
   room.handle(a, { t: 'dict', word: 'maserxt', allowed: true, definition: 'Not on the board' });
   room.handle(a, { t: 'dict', word: 'xxmaster', allowed: true, definition: 'A made up word on the board' });
-  assert.equal(room.view(a).round.longest[0].w, 'xxmaster');
+  assert.equal(room.view(a).round.longest.at(-1).w, 'xxmaster');
   assert.ok(!room.view(a).round.longest.some((x) => x.w === 'maserxt'));
   room.handle(a, { t: 'lobby' });
   room.handle(a, { t: 'lobby' });

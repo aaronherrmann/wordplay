@@ -358,13 +358,17 @@ export class Room {
     return byLength(solve(board, this.dictionary.base, minLength).keys()).slice(0, 30);
   }
 
-  // The top few, counting this group's own changes, with who found each.
+  // Everyday and found words first, then at most one longer unusual word as a
+  // curiosity. Counts this group's own changes, and says who found each.
   longest() {
     const r = this.state.round;
     const added = this.dictionary.changes.added;
     const extra = added.length ? solve(r.board, new WordList(added.join('\n') + '\n'), r.minLength).keys() : [];
-    const all = byLength(new Set([...(r.longest ||= this.longestOnBoard()), ...extra])).filter((w) => this.dictionary.has(w));
-    return all.slice(0, 5).map((w) => ({
+    const valid = (words) => byLength(new Set(words)).filter((w) => this.dictionary.has(w));
+    const main = valid([...r.missed, ...Object.values(r.entries).flat()]); // missed: every everyday word here
+    const odd = valid([...(r.longest ||= this.longestOnBoard()), ...extra]).find((w) => !main.includes(w));
+    const curio = odd && odd.length > (main[0]?.length || 0) ? [odd] : [];
+    return [...main.slice(0, 5 - curio.length), ...curio].map((w) => ({
       w, everyday: this.common.has(w),
       by: Object.keys(r.entries).filter((id) => r.entries[id].includes(w)),
     }));

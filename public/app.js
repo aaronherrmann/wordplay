@@ -296,9 +296,11 @@ function celebrate(word, pts) {
   box.setAttribute('role', 'status');
   const bits = Array.from({ length: 28 + tier * 14 }, (_, i) => {
     const angle = Math.random() * Math.PI * 2;
-    const far = 90 + Math.random() * 150;
+    const far = 60 + Math.random() * 140;
     return `<i style="--x:${Math.cos(angle) * far}px;--y:${Math.sin(angle) * far}px;--r:${Math.random() * 720 - 360}deg;--c:${['#ffcb2e', '#ff6b6b', '#4ade80', '#fff9ea', '#7dd3fc'][i % 5]}"></i>`;
   }).join('');
+  // Only below the board, so nothing ever hides a letter you are about to use.
+  box.style.top = `${Math.min($('board').getBoundingClientRect().bottom + 4, innerHeight - 90)}px`;
   box.innerHTML = `${bits}<div><strong>${CHEERS[tier]}</strong><b>${esc(word)}</b><span>+${pts}</span></div>`;
   document.body.append(box);
   setTimeout(() => box.remove(), 1700);

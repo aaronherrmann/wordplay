@@ -100,11 +100,11 @@ dialog button:not(.quiet){background:var(--ink);color:#fff}dialog input{border-c
 .longest{list-style:none;margin:0;padding:0}.longest li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;border-top:1px solid var(--edge);padding:9px 0}.longest b{font-size:20px;text-transform:uppercase;overflow-wrap:anywhere}.longest em{align-self:center;font-size:14px;color:#51577a}.longest span{grid-column:1/-1;font-size:15px;color:#51577a}.longest .hit span{color:#12703f;font-weight:700}
 /* celebration: sits over the board without blocking the next swipe */
 #cheer{position:fixed;inset:0;z-index:6;display:grid;place-items:center;pointer-events:none;overflow:hidden}
-#cheer>div{grid-area:1/1;display:grid;justify-items:center;gap:2px;padding:18px 28px;border-radius:22px;background:var(--sun);color:var(--ink);box-shadow:0 12px 40px #0008;max-width:92vw}
-#cheer strong{font-size:24px}#cheer b{font-size:clamp(30px,10vw,48px);line-height:1.05;text-transform:uppercase;overflow-wrap:anywhere;text-align:center}#cheer span{font-size:22px;font-weight:800}
+#cheer>div{grid-area:1/1;display:grid;justify-items:center;gap:0;padding:8px 24px;border-radius:22px;background:var(--sun);color:var(--ink);box-shadow:0 12px 40px #0008;max-width:92vw}
+#cheer strong{font-size:18px}#cheer b{font-size:clamp(24px,8vw,36px);line-height:1.05;text-transform:uppercase;overflow-wrap:anywhere;text-align:center}#cheer span{font-size:18px;font-weight:800}
 #cheer i{grid-area:1/1;width:11px;height:16px;border-radius:3px;background:var(--c);opacity:0}
 @media(prefers-reduced-motion:no-preference){
-#cheer>div{animation:cheer 1.7s both}@keyframes cheer{0%{transform:scale(.3) rotate(-8deg);opacity:0}18%{transform:scale(1.15) rotate(3deg);opacity:1}28%{transform:scale(1)}80%{opacity:1}100%{transform:translateY(-40px);opacity:0}}
+#cheer>div{animation:cheer 1.7s both}@keyframes cheer{0%{transform:scale(.3) rotate(-8deg);opacity:0}18%{transform:scale(1.15) rotate(3deg);opacity:1}28%{transform:scale(1)}80%{opacity:1}100%{transform:scale(.9);opacity:0}}
 #cheer i{animation:burst 1.4s cubic-bezier(.15,.8,.35,1) both}@keyframes burst{0%{opacity:1;transform:none}100%{opacity:0;transform:translate(var(--x),calc(var(--y) + 60px)) rotate(var(--r))}}
 }
 @media(max-height:620px){#word{height:40px;font-size:24px}}

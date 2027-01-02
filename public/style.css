@@ -124,3 +124,5 @@ h1.turn{font-size:30px}
 .card .chips button.chosen{background:var(--sun);color:var(--ink)}button:disabled{opacity:.55;cursor:default}
 .groups li>button.mine-turn{background:var(--sun);color:var(--ink)}
 .card .groups li>button:not(.mine-turn){background:#fff;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--edge)}
+.final{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:2.2%;width:min(100%,360px);margin:0 auto;padding:2.4%;border-radius:18px;background:var(--deep)}
+.final span{aspect-ratio:1;display:grid;place-items:center;border-radius:20%;background:var(--ivory);color:var(--ink);font-weight:800;font-size:calc(min(100vw - 40px,360px)*.5/var(--n));box-shadow:inset 0 -.13em 0 var(--edge)}

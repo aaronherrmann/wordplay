@@ -22,6 +22,7 @@ export const SETTINGS = {
   seconds: [60, 120, 180, 300],
   minLength: [3, 4],
   cancelShared: [true, false],
+  level: ['easy', 'medium', 'hard'], // the computer players, in practice
 };
 
 export const newRoomState = () => ({

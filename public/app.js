@@ -218,7 +218,10 @@ function render() {
   closeStale();
 }
 
-const seg = (key, options) => `<div class="seg" role="group">${options.map(([v, label]) => `<button id="set-${key}-${v}" data-do="set" data-k="${key}" data-v="${v}" aria-pressed="${s.settings[key] === v}" ${s.you === s.host ? '' : 'disabled'}>${label}</button>`).join('')}</div>`;
+const seg = (key, options) => `<div class="seg" role="group">${options.map(([v, label]) => `<button id="set-${key}-${v}" data-do="set" data-k="${key}" data-v="${esc(JSON.stringify(v))}" aria-pressed="${s.settings[key] === v}" ${s.you === s.host ? '' : 'disabled'}>${label}</button>`).join('')}</div>`;
+
+// How strong the computer players are. Practice only.
+const levelCard = () => (code ? '' : `<section class="card"><h3>Computer players</h3>${seg('level', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']])}</section>`);
 
 function picker() {
   const link = location.origin + location.pathname + '?room=' + code;
@@ -226,6 +229,7 @@ function picker() {
   app.innerHTML = `
     <div class="row between"><h1>${code ? 'Pick a game' : 'Practice'}</h1><button class="quiet" data-do="leave">${code ? 'Switch group' : 'Leave'}</button></div>
     ${code ? '' : '<p class="note">You against two computer players, Pip and Dot. Nothing here counts for a group.</p>'}
+    ${levelCard()}
     <div class="games">${GAMES.map((g) => `<button id="game-${g.id}" data-do="pick" data-game="${g.id}"><b>${g.name}</b><small>${g.id === 'tiles' && tileWaiting(s) ? `<b class="due">Your turn in ${plural(tileWaiting(s), 'game')}</b>` : g.id === 'cubes' && s.phase === 'results' && (s.round.game || 'cubes') === 'cubes' ? 'Last round’s results are up.' : g.blurb}</small></button>`).join('')}</div>
     <section class="card"><h2>Leaderboard</h2><p class="note">All games, ${code ? 'for this group' : 'in practice on this phone'}. Ranked by wins, then badges.</p>
       <table class="board-table"><thead><tr><th>Player</th><th>Wins</th><th>Badges</th><th>Played</th></tr></thead><tbody>${standings(s.players).map((p) => `<tr class="${p.id === s.you ? 'you' : ''}"><td>${esc(p.name)}</td><td>${p.wins}</td><td>${p.badges}</td><td>${p.rounds}</td></tr>`).join('')}</tbody></table></section>
@@ -237,6 +241,7 @@ function picker() {
 function lobby() {
   app.innerHTML = `
     <div class="row between"><h1>Word Cubes</h1><button class="quiet" data-do="games">All games</button></div>
+    ${levelCard()}
     <section class="card"><ul class="people">${s.players.map((p) => `<li class="${p.online ? '' : 'off'}"><i></i><b>${esc(p.name)}${p.id === s.you ? ' (you)' : ''}</b>${p.online ? `<span>${p.wins ? plural(p.wins, 'win') : ''}</span>` : ''}${p.id === s.host ? '<em>Host</em>' : ''}${s.you === s.host && p.id !== s.you && code && !p.online ? `<button class="quiet" data-do="remove" data-id="${esc(p.id)}">Remove</button>` : ''}${s.you === s.host && p.id !== s.you && code ? `<button class="quiet" data-do="host" data-id="${esc(p.id)}">Make host</button>` : ''}</li>`).join('')}</ul></section>
     <section class="card">${s.you === s.host ? '' : `<p class="note">Only ${esc(s.players.find((p) => p.id === s.host)?.name)}, the host, can change these.</p>`}<h3>Round length</h3>${seg('seconds', [[60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}
       <h3>Board</h3>${seg('size', [[4, '4 × 4'], [5, '5 × 5']])}
@@ -332,6 +337,7 @@ function results() {
     <div class="row between"><h1>${esc(title)}</h1><button class="quiet" data-do="games">All games</button></div>
     <div class="rank">${ranked.map((p) => `<div class="${top && p.total === top ? 'top' : ''}"><span>${esc(p.name)}</span><i style="width:${top ? (p.total / top) * 100 : 0}%">${p.total}</i></div>`).join('')}</div>
     <p class="note">Tap a word to remove it, or to read a definition someone wrote. Scores update for everyone.</p>
+    ${finalBoard(r.board)}
     ${newBadges()}
     ${longestCard(r)}
     ${ranked.map((p) => `<section class="card"><div class="row between"><h2>${p.id === s.you ? 'Your words' : esc(p.name)}</h2><span class="note">${plural(p.wins, 'win')}, ${p.points} points in all</span></div>
@@ -364,7 +370,7 @@ function soloHead(title) {
     ${on ? `<button class="go" data-do="pick" data-game="${on.id}">A ${on.name} round is on. Join</button>` : ''}
     <div class="seg tabs" role="group">${[['daily', 'Daily puzzle'], ['timed', 'Timed round']].map(([v, label]) => `<button id="tab-${v}" data-do="tab" data-v="${v}" aria-pressed="${tab === v}">${label}</button>`).join('')}</div>`;
 }
-const timedCard = (game, how) => `<section class="card"><h2>Race each other now</h2><p class="note">${how}</p>
+const timedCard = (game, how) => `${levelCard()}<section class="card"><h2>Race each other now</h2><p class="note">${how}</p>
     <h3>Round length</h3>${seg('seconds', [[60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}
     ${s.you === s.host ? '' : '<p class="note">Only the host can change the length.</p>'}
     <button class="go" id="start" data-do="start" data-game="${game}" ${starting() ? 'disabled' : ''}>Start a timed round</button></section>`;
@@ -527,7 +533,7 @@ function tiles() {
   app.className = '';
   const on = starting() ? GAMES.find((g) => g.id === (s.round.game || 'cubes')) : null;
   const join = on ? `<button class="go" data-do="pick" data-game="${on.id}">A ${on.name} round is on. Join</button>` : '';
-  tileScreen(app, { s, send, code, join });
+  tileScreen(app, { s, send, code, join, level: levelCard() });
 }
 
 /* ---- stats ---- */
@@ -549,6 +555,8 @@ function statsCards() {
       ${g.longest ? `<p>Longest word ever: <b>${esc(g.longest.w)}</b> (${esc(g.longest.name)})</p>` : '<p class="note">Play a round to set the first record.</p>'}</section>
     <section class="card"><h2>Word Cubes players</h2>${[...s.players].sort((a, b) => b.wins - a.wins || b.points - a.points).map(player).join('')}</section>`;
 }
+// The cubes as they lay, to look over once the round is done.
+const finalBoard = (board) => `<div class="final" style="--n:${Math.sqrt(board.length)}" role="img" aria-label="The board: ${board.join(' ')}">${board.map((t) => `<span>${t === 'qu' ? 'Qu' : t.toUpperCase()}</span>`).join('')}</div>`;
 function longestCard(r) {
   const who = (ids) => ids.map((id) => s.players.find((p) => p.id === id)?.name).filter(Boolean).join(', ');
   return r.longest.length ? `<section class="card"><h2>Longest words on this board</h2><ul class="longest">${r.longest.map((x) => `<li class="${x.by.length ? 'hit' : ''}"><b>${esc(x.w)}</b><em>${x.w.length} letters${x.everyday ? '' : ', unusual'}</em><span>${x.by.length ? `Found by ${esc(who(x.by))}` : 'Nobody found it'}</span></li>`).join('')}</ul></section>` : '';

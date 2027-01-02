@@ -1,9 +1,9 @@
 // Finds a move for a computer Crosspatch player.
 import { SIZE, RACK, evaluate } from './tiles.js';
 
-// Returns the tiles to place, or null. It aims at about two thirds of the best score
-// on offer, so a person has a chance.
-export function pickMove(board, rack, words, isWord, random) {
+// Returns the tiles to place, or null. `aim` is the share of the best score on offer to
+// go for: 1 always takes the best move, less leaves a person more of a chance.
+export function pickMove(board, rack, words, isWord, random, aim = 0.65) {
   const empty = !/[a-z]/i.test(board);
   const checked = new Map();
   const known = (w) => checked.get(w) ?? checked.set(w, isWord(w)).get(w);
@@ -48,6 +48,7 @@ export function pickMove(board, rack, words, isWord, random) {
   }
   if (!found.length) return null;
   found.sort((a, b) => b.pts - a.pts);
-  const from = Math.max(0, found.findIndex((m) => m.pts <= found[0].pts * 0.65));
+  if (aim >= 1) return found[0].tiles;
+  const from = Math.max(0, found.findIndex((m) => m.pts <= found[0].pts * aim));
   return found[from + Math.floor(random() * Math.min(12, found.length - from))].tiles;
 }

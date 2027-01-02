@@ -55,7 +55,7 @@ const status = (g) => (g.over
 const scoreLine = (g) => g.players.map((p) => `<span class="${p === g.turn ? 'now' : ''}${g.out.includes(p) ? ' out' : ''}">${esc(nameOf(p))} <b>${g.scores[p]}</b></span>`).join('');
 
 function list(app) {
-  const { s, join } = ctx;
+  const { s, join, level } = ctx;
   const others = s.players.filter((p) => p.id !== s.you);
   const row = (g) => `<li><button data-do="t-open" data-id="${g.id}" class="${!g.over && g.turn === s.you ? 'mine-turn' : ''}"><b>${esc(status(g))}</b><small>${g.players.map((p) => `${esc(nameOf(p))} ${g.scores[p]}`).join(', ')}</small><small>${esc(lastMove(g))}</small></button></li>`;
   const section = (title, games) => (games.length ? `<section class="card"><h2>${title}</h2><ul class="groups">${games.map(row).join('')}</ul></section>` : '');
@@ -66,6 +66,7 @@ function list(app) {
     ${said ? `<p class="said" role="status">${esc(said)}</p>` : ''}
     ${section('Your turn', live.filter((g) => g.turn === s.you))}
     ${section('Their turn', live.filter((g) => g.turn !== s.you))}
+    ${level}
     <section class="card"><h2>New game</h2>${others.length ? `<p class="note">Pick up to ${MAX_SEATS - 1} players. Take your turns whenever you like.</p>
       <div class="chips">${others.map((p) => `<button class="${opponents.has(p.id) ? 'chosen' : ''}" aria-pressed="${opponents.has(p.id)}" data-do="t-who" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div>
       <button class="go" data-do="t-new" ${opponents.size ? '' : 'disabled'}>Start game</button>` : '<p class="note">Invite someone to your group first. Their name shows up here once they join.</p>'}</section>

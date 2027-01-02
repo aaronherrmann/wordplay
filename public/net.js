@@ -130,12 +130,13 @@ export async function practice(hello, { onMessage }) {
   const [dictionary, common] = await Promise.all([localStore(), load('common.txt')]);
   const saved = store.get('practice');
   const room = new Room({ dictionary, common, state: saved?.v === 1 ? saved : newRoomState() });
+  room.state.settings.level ||= 'medium';
   const hub = new Hub(room, { onChange: () => store.set('practice', room.state) });
   onLocalChange = () => hub.changed();
   const computer = (id) => !!room.state.players[id]?.token.startsWith('computer-');
-  const bots = [['Pip', 7000], ['Dot', 10000]].map(([name, pace]) => {
+  const bots = ['Pip', 'Dot'].map((name, seat, all) => {
     const conn = {};
-    conn.send = makeBot({ pace, common, dictionary, isComputer: computer, send: (m) => { if (!closed) hub.message(conn, m); } });
+    conn.send = makeBot({ seat, seats: all.length, common, dictionary, isComputer: computer, send: (m) => { if (!closed) hub.message(conn, m); } });
     return { conn, name };
   });
   let closed = false;

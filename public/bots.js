@@ -13,7 +13,7 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 export const LEVELS = {
   easy: { wait: 0.95, guess: 2, longest: 6, lean: 0, aim: 0.55 },
   medium: { wait: 0.75, guess: 1.5, longest: 7, lean: 0.4, aim: 0.7 },
-  hard: { wait: 0.5, guess: 1.1, longest: 9, lean: 1, aim: 0.85 },
+  hard: { wait: 0.58, guess: 1.1, longest: 8, lean: 0.8, aim: 0.85 },
 };
 export const PACE = 8500; // milliseconds, the same for every computer player
 
